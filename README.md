@@ -55,6 +55,39 @@ springt Sharkie automatisch auf die alte zurück.
 **Wichtig:** Die neue Speicheraufteilung (2 × 1,9 MB) muss **einmal per USB** geflasht werden.
 Danach geht alles über das Netz.
 
+### Signierte Firmware
+
+Sharkie installiert über Internet und Web-Upload **nur Firmware mit gültiger Signatur**.
+Signiert ist die Firmware zusammen mit ihrer Versionsnummer (ECDSA P-256). So lässt sich
+weder fremde Firmware noch eine alte Version als „neu“ unterschieben. Die Prüfung passiert,
+**bevor** auf die neue Firmware umgeschaltet wird.
+
+**Einmalig einrichten** (auf deinem PC, z. B. in Git Bash):
+```
+bash tools/make-signing-key.sh
+```
+1. Den Inhalt von `sharkie-signing-key.pem` auf GitHub als Secret anlegen:
+   Repo → Settings → Secrets and variables → Actions → **New repository secret**,
+   Name `SHARKIE_SIGNING_KEY`
+2. `sharkie-signing-key.pem` sicher aufheben (z. B. Passwort-Manager). **Nie committen**
+   (steht schon in `.gitignore`). Wer diese Datei hat, kann Firmware für Sharkie signieren.
+3. Die erzeugte `include/signing_key.h` (nur der öffentliche Schlüssel) committen und
+   Sharkie einmal per USB flashen.
+
+Ohne eingebauten Schlüssel zeigt Sharkie auf der Seite System „kein Schlüssel!“ und lehnt
+Updates ab. Ohne Secret bricht die GitHub Action beim Release ab, statt ein unsigniertes
+Release zu veröffentlichen.
+
+Eine selbst gebaute Firmware für den Web-Upload signieren:
+```
+bash tools/sign-firmware.sh .pio/build/sharkie/firmware.bin 0.4.1 sharkie-signing-key.pem
+```
+
+**Entwickler-Build:** `pio run -e sharkie-dev -t upload` (per USB) erlaubt lokale Uploads
+ohne Signatur, also Web-Upload und Upload direkt aus PlatformIO, aber weiterhin nur bei
+Web-Freigabe am Gerät. Updates aus dem Internet brauchen auch dort immer eine Signatur.
+Die Release-Builds der GitHub Action sind nie Entwickler-Builds.
+
 ### 1. Aus dem Internet (GitHub-Releases)
 - Sharkie sucht 30 s nach dem Start und dann alle 12 h nach einer neuen Version,
   oder auf der Seite **System** mit „Nach Update suchen“.
@@ -66,9 +99,9 @@ Danach geht alles über das Netz.
 ### 2. Ohne Internet, per Laptop am Kabel
 1. Am Gerät: **System → Web-Freigabe (10 min)**
 2. Im Browser die IP von Sharkie öffnen (steht auf der Status-Seite)
-3. `firmware.bin` hochladen
+3. `firmware.sig` und `firmware.bin` auswählen und hochladen (beide hängen am Release)
 
-Oder direkt aus PlatformIO (ebenfalls nur bei aktiver Web-Freigabe):
+Oder direkt aus PlatformIO (nur Entwickler-Build, ebenfalls nur bei aktiver Web-Freigabe):
 ```
 pio run -e sharkie-ota -t upload --upload-port <IP von Sharkie>
 ```
@@ -86,8 +119,8 @@ WLAN wird nur für Update-Prüfungen kurz eingeschaltet. Art-Net und sACN laufen
 git tag v0.4.1
 git push origin v0.4.1
 ```
-Die GitHub Action baut die Firmware mit dieser Versionsnummer und hängt `firmware.bin`
-und `version.txt` an das Release.
+Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und hängt
+`firmware.bin`, `firmware.sig` und `version.txt` an das Release.
 
 ## Bedienung
 
@@ -150,6 +183,9 @@ src/ui/Ui.*          Bildschirmseiten
 src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
 src/sys/WebUi.*      Weboberfläche: Upload, WLAN-Einrichtung, PlatformIO-OTA
 src/sys/Settings.*   gespeicherte Einstellungen
+src/sys/Signature.*  Prüfung der Firmware-Signatur
+include/signing_key.h  öffentlicher Signaturschlüssel
+tools/               Schlüssel erzeugen, Firmware signieren
 .github/workflows/   baut Firmware und Releases
 ```
 
@@ -161,7 +197,7 @@ src/sys/Settings.*   gespeicherte Einstellungen
 - [x] sACN (E1.31) empfangen/senden, Bridge
 - [x] Updates über Internet (LAN/WLAN) und lokal über Ethernet
 - [ ] Einstellungen (Universe, Ziel) dauerhaft speichern
-- [ ] Firmware signieren (nur eigene Updates zulassen)
+- [x] Firmware signieren (nur eigene Updates zulassen)
 - [ ] DMX-Timing messen (Break, MAB)
 - [ ] RDM: Geräte finden, Adresse setzen
 - [ ] Akku-Anzeige

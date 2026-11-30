@@ -20,3 +20,9 @@
 // Hier sucht Sharkie nach Updates: version.txt und firmware.bin des neuesten Releases.
 // Funktioniert erst, wenn das Repo öffentlich ist.
 #define SHARKIE_RELEASE_URL "https://github.com/MrPancaketwtch/Sharkie/releases/latest/download"
+
+// 1 = Entwickler-Build: Web-Upload ohne Signatur und Upload aus PlatformIO erlaubt
+// (nur bei Web-Freigabe am Gerät). Release-Builds aus der GitHub Action: 0.
+#ifndef SHARKIE_ALLOW_UNSIGNED_LOCAL
+#define SHARKIE_ALLOW_UNSIGNED_LOCAL 0
+#endif

@@ -6,6 +6,7 @@
 #include <Update.h>
 #include "config.h"
 #include "Settings.h"
+#include "Signature.h"
 #include "Updater.h"
 #include "Router.h"
 #include "net/Network.h"
@@ -27,6 +28,16 @@ bool isUploading = false;
 uint8_t progress = 0;
 bool uploadOk = false;
 String uploadError;
+String sigText;                 // Inhalt der hochgeladenen firmware.sig
+Signature::Sig uploadSig;
+Signature::Hasher uploadHash;
+bool uploadSigned = false;
+
+#if SHARKIE_ALLOW_UNSIGNED_LOCAL
+const bool ALLOW_UNSIGNED = true;    // Entwickler-Build: lokale Uploads ohne Signatur erlaubt
+#else
+const bool ALLOW_UNSIGNED = false;
+#endif
 
 String esc(const String& s) {
     String o;
@@ -75,10 +86,14 @@ void handleRoot() {
              " installieren</button></form>";
     }
     b += "</section>";
-    b += "<section><b>Firmware-Datei hochladen</b> (firmware.bin)"
+    // Signatur-Feld steht zuerst, damit der Browser sie vor der Firmware schickt
+    b += "<section><b>Firmware-Datei hochladen</b>"
          "<form method=post action=/upload enctype=multipart/form-data>"
-         "<input type=file name=fw accept=.bin><button>Hochladen und installieren</button></form>"
-         "</section>";
+         "Signatur (firmware.sig)<input type=file name=sig accept=.sig>"
+         "Firmware (firmware.bin)<input type=file name=fw accept=.bin>"
+         "<button>Hochladen und installieren</button></form>";
+    if (ALLOW_UNSIGNED) b += "<p class=warn>Entwickler-Build: Upload ohne Signatur erlaubt.</p>";
+    b += "</section>";
     b += "<section><b>WLAN fuer Updates</b> (z. B. Handy-Hotspot)"
          "<form method=post action=/wifi>"
          "<input name=ssid placeholder='WLAN-Name' value='" + esc(Settings::wifiSsid()) + "'>"
@@ -134,26 +149,49 @@ void handleInstall() {
                     : "Nicht moeglich: " + String(Updater::status().message));
 }
 
+// Signaturdatei sammeln (klein, kommt vor der Firmware)
+void handleSigData(HTTPUpload& up) {
+    if (up.status == UPLOAD_FILE_START) sigText = "";
+    else if (up.status == UPLOAD_FILE_WRITE && sigText.length() < 1024) sigText.concat((const char*)up.buf, up.currentSize);
+}
+
 void handleUploadData() {
     HTTPUpload& up = server.upload();
+    if (up.name == "sig") { handleSigData(up); return; }
     if (up.status == UPLOAD_FILE_START) {
         uploadOk = false;
         uploadError = "";
         if (!unlocked()) { uploadError = "gesperrt"; return; }
         if (Router::route() != Router::Route::Off) { uploadError = "erst Senden/Bridge stoppen"; return; }
+        uploadSigned = sigText.length() && Signature::parse(sigText.c_str(), uploadSig);
+        if (!uploadSigned && !ALLOW_UNSIGNED) {
+            uploadError = sigText.length() ? "Signaturdatei ungueltig" : "Signaturdatei fehlt";
+            return;
+        }
+        uploadHash.begin();
         isUploading = true;
         progress = 0;
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) uploadError = Update.errorString();
     } else if (up.status == UPLOAD_FILE_WRITE) {
-        if (uploadError.length()) return;
+        if (uploadError.length() || !isUploading) return;
+        uploadHash.update(up.buf, up.currentSize);
         if (Update.write(up.buf, up.currentSize) != up.currentSize) uploadError = Update.errorString();
         progress = (Update.progress() * 100) / 0x1E0000;   // grob, Größe ist unbekannt
     } else if (up.status == UPLOAD_FILE_END) {
-        if (!uploadError.length()) {
-            if (Update.end(true)) uploadOk = true;      // prüft das Image
-            else uploadError = Update.errorString();
+        if (!isUploading) return;
+        String sigError;
+        if (!uploadError.length() && uploadSigned && !uploadHash.verify(uploadSig, sigError)) {
+            uploadError = sigError;           // Signatur passt nicht: nicht umschalten
+        }
+        if (uploadError.length()) {
+            Update.abort();
+        } else if (Update.end(true)) {        // prüft das Image und schaltet um
+            uploadOk = true;
+        } else {
+            uploadError = Update.errorString();
         }
         isUploading = false;
+        sigText = "";
     } else if (up.status == UPLOAD_FILE_ABORTED) {
         Update.abort();
         uploadError = "abgebrochen";
@@ -230,7 +268,8 @@ void update() {
         if ((int32_t)(now - setupUntil) > 0) stopSetup();
     }
     if (unlockUntil && (int32_t)(now - unlockUntil) > 0) lock();
-    if (unlocked() && Network::status().hasIp) startOta();
+    // PlatformIO-Upload kann keine Signatur mitschicken -> nur in Entwickler-Builds
+    if (ALLOW_UNSIGNED && unlocked() && Network::status().hasIp) startOta();
     if (otaRunning) ArduinoOTA.handle();
 }
 

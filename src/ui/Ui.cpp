@@ -9,6 +9,7 @@
 #include "dmx/DmxPort.h"
 #include "sys/Settings.h"
 #include "sys/Updater.h"
+#include "sys/Signature.h"
 #include "sys/WebUi.h"
 #include <WiFi.h>
 
@@ -372,7 +373,9 @@ void drawSystem() {
         row(y, "Passwort", WebUi::setupPassword(), TFT_WHITE); y += dy;
         row(y, "Seite", "http://" + WiFi.softAPIP().toString(), TFT_WHITE); y += dy + 6;
     } else {
-        row(y, "Version", SHARKIE_VERSION); y += dy;
+        if (Signature::keyConfigured()) row(y, "Version", SHARKIE_VERSION);
+        else row(y, "Version", String(SHARKIE_VERSION) + "  (kein Schluessel!)", TFT_ORANGE);
+        y += dy;
         uint16_t uc = us.state == Updater::State::Available ? TFT_YELLOW
                     : us.state == Updater::State::Failed    ? TFT_ORANGE : TFT_WHITE;
         String um = us.message[0] ? String(us.message) : String(Updater::stateText(us.state));

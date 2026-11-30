@@ -1,3 +1,6 @@
 .pio/
 .vscode/
 *.bak
+# privater Signaturschlüssel – niemals committen
+sharkie-signing-key.pem
+*.pem
