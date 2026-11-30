@@ -10,17 +10,23 @@
 #include "dmx/DmxPort.h"
 #include "ui/Input.h"
 #include "ui/Ui.h"
+#include "sys/Settings.h"
+#include "sys/Updater.h"
+#include "sys/WebUi.h"
 
 void setup() {
     Serial.begin(115200);
     Serial.printf("\n%s v%s startet\n", SHARKIE_NAME, SHARKIE_VERSION);
 
+    Settings::begin();
     Ui::begin();
     Input::begin();
     Dmx::begin();
     Network::begin();
     ArtNet::begin();
     Sacn::begin();
+    WebUi::begin();
+    Updater::begin();
 }
 
 void loop() {
@@ -28,6 +34,8 @@ void loop() {
     ArtNet::update();
     Sacn::update();
     Router::update();
+    WebUi::update();
+    Updater::update();
     Ui::handle(Input::poll());
     Ui::update();
 }

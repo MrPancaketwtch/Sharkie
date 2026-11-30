@@ -7,6 +7,10 @@
 #include "net/ArtNet.h"
 #include "net/Sacn.h"
 #include "dmx/DmxPort.h"
+#include "sys/Settings.h"
+#include "sys/Updater.h"
+#include "sys/WebUi.h"
+#include <WiFi.h>
 
 namespace Ui {
 namespace {
@@ -20,11 +24,11 @@ const int HEADER_H = 24;
 const uint16_t GRID_PER_PAGE = 32;
 
 enum class Page : uint8_t {
-    Status, Network, Switch, DmxMonitor, ArtMonitor, SacnMonitor, ArtNodes, Send, Bridge, Count
+    Status, Network, Switch, DmxMonitor, ArtMonitor, SacnMonitor, ArtNodes, Send, Bridge, System, Count
 };
 const char* PAGE_TITLES[] = {
     "Status", "Netzwerk", "Switch (LLDP/CDP)", "DMX Monitor",
-    "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "Senden", "Bridge"
+    "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "Senden", "Bridge", "System"
 };
 
 Page page = Page::Status;
@@ -44,6 +48,9 @@ enum BridgeRow : uint8_t { RowMode, RowProtocol, RowUniverse, RowAction, RowCoun
 uint8_t bridgeRow = RowMode;
 bool bridgeAdjust = false;
 Router::Route bridgeMode = Router::Route::NetToDmx;
+// System
+enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, SysRowCount };
+uint8_t systemRow = RowCheck;
 
 // ---------- Hilfsfunktionen ----------
 
@@ -163,7 +170,9 @@ void drawStatus() {
     String rs = Router::routeName(r);
     if (r == Router::Route::Manual) rs += " > " + Router::targetName(Router::target());
     if (r != Router::Route::Off) rs += "  U" + String(Router::universe());
-    row(y, "Route", rs, r == Router::Route::Off ? TFT_WHITE : TFT_ORANGE);
+    row(y, "Route", rs, r == Router::Route::Off ? TFT_WHITE : TFT_ORANGE); y += dy;
+    Updater::Status us = Updater::status();
+    if (us.state == Updater::State::Available) row(y, "Update", us.message, TFT_YELLOW);
 
     frame.setTextDatum(BC_DATUM);
     frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
@@ -352,6 +361,64 @@ void drawBridge() {
     }
 }
 
+void drawSystem() {
+    Updater::Status us = Updater::status();
+    int y = HEADER_H + 6;
+    const int dy = 21;
+    if (WebUi::setupActive()) {
+        frame.drawRect(4, y - 2, W - 8, 92, TFT_YELLOW);
+        text(10, y, "WLAN-Einrichtung: mit dem Handy", TFT_YELLOW); y += 20;
+        row(y, "WLAN", WebUi::setupSsid(), TFT_WHITE); y += dy;
+        row(y, "Passwort", WebUi::setupPassword(), TFT_WHITE); y += dy;
+        row(y, "Seite", "http://" + WiFi.softAPIP().toString(), TFT_WHITE); y += dy + 6;
+    } else {
+        row(y, "Version", SHARKIE_VERSION); y += dy;
+        uint16_t uc = us.state == Updater::State::Available ? TFT_YELLOW
+                    : us.state == Updater::State::Failed    ? TFT_ORANGE : TFT_WHITE;
+        String um = us.message[0] ? String(us.message) : String(Updater::stateText(us.state));
+        if (us.viaWifi && us.state != Updater::State::Idle) um += " (WLAN)";
+        row(y, "Update", um, uc); y += dy;
+        String wifi = Settings::hasWifi() ? Settings::wifiSsid() : String("nicht eingerichtet");
+        if (WiFi.status() == WL_CONNECTED) wifi += " (verbunden)";
+        row(y, "WLAN", wifi); y += dy;
+        String web = WebUi::unlocked() ? "frei, noch " + String(WebUi::unlockRemainingS() / 60 + 1) + " min"
+                                       : String("gesperrt");
+        row(y, "Web", web, WebUi::unlocked() ? TFT_ORANGE : TFT_WHITE); y += dy + 6;
+    }
+
+    const char* labels[SysRowCount] = {
+        "Nach Update suchen",
+        us.state == Updater::State::Available ? "Update installieren" : "(kein Update zum Installieren)",
+        WebUi::unlocked() && !WebUi::setupActive() ? "Web-Freigabe beenden" : "Web-Freigabe (10 min)",
+        WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten (Hotspot)",
+    };
+    for (uint8_t r = 0; r < SysRowCount; r++) {
+        bool sel = editing && systemRow == r;
+        if (sel) frame.fillRect(2, y - 2, W - 4, 21, TFT_DARKGREY);
+        bool dim = r == RowInstall && us.state != Updater::State::Available;
+        text(10, y, labels[r], dim ? TFT_DARKGREY : TFT_WHITE);
+        y += 22;
+    }
+    if (!editing) text(10, H - 18, "Druecken = Menue", TFT_DARKGREY);
+}
+
+// Während eines Updates über jede Seite legen
+bool drawUpdateOverlay() {
+    Updater::Status us = Updater::status();
+    bool ota = us.state == Updater::State::Installing || us.state == Updater::State::Done;
+    if (!ota && !WebUi::uploading()) return false;
+    uint8_t pct = ota ? us.progress : WebUi::uploadProgress();
+    frame.fillRect(20, 70, W - 40, 100, TFT_NAVY);
+    frame.drawRect(20, 70, W - 40, 100, TFT_WHITE);
+    frame.setTextDatum(TC_DATUM);
+    frame.setTextColor(TFT_WHITE);
+    frame.drawString("Firmware-Update", W / 2, 80, 4);
+    frame.drawString(ota ? us.message : "Upload ...", W / 2, 110, 2);
+    frame.drawRect(40, 138, W - 80, 16, TFT_WHITE);
+    frame.fillRect(42, 140, (W - 84) * pct / 100, 12, TFT_GREEN);
+    return true;
+}
+
 void draw() {
     frame.fillSprite(TFT_BLACK);
     drawHeader();
@@ -365,8 +432,10 @@ void draw() {
         case Page::ArtNodes:   drawArtNodes(); break;
         case Page::Send:       drawSend(); break;
         case Page::Bridge:     drawBridge(); break;
+        case Page::System:     drawSystem(); break;
         default: break;
     }
+    drawUpdateOverlay();
     frame.pushSprite(0, 0);
 }
 
@@ -458,6 +527,22 @@ void handleEdit(Input::Event e) {
         case Page::Bridge:
             handleBridgeEdit(e, dir);
             break;
+        case Page::System:
+            if (dir) systemRow = (systemRow + SysRowCount + dir) % SysRowCount;
+            if (e == Input::Event::Back) editing = false;
+            if (e == Input::Event::Click) {
+                switch (systemRow) {
+                    case RowCheck:   Updater::check(); break;
+                    case RowInstall: Updater::install(); break;
+                    case RowWeb:
+                        if (WebUi::unlocked() && !WebUi::setupActive()) WebUi::lock(); else WebUi::unlock();
+                        break;
+                    case RowSetup:
+                        if (WebUi::setupActive()) WebUi::stopSetup(); else WebUi::startSetup();
+                        break;
+                }
+            }
+            break;
         default:
             editing = false;
             break;
@@ -481,6 +566,10 @@ void handleClickOnPage() {
         case Page::Bridge:
             editing = true;
             bridgeRow = RowMode;
+            break;
+        case Page::System:
+            editing = true;
+            systemRow = RowCheck;
             break;
         default:
             break;

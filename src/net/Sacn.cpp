@@ -40,6 +40,13 @@ uint16_t be16(const uint8_t* p) { return (p[0] << 8) | p[1]; }
 void put16(uint8_t* p, uint16_t v) { p[0] = v >> 8; p[1] = v & 0xFF; }
 void put32(uint8_t* p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 
+// Multicast immer über Ethernet, auch wenn WLAN (für Updates) verbunden ist
+in_addr ethInterface() {
+    in_addr a;
+    a.s_addr = (uint32_t)Network::status().ip;
+    return a;
+}
+
 in_addr multicastAddr(uint16_t universe) {
     in_addr a;
     a.s_addr = htonl((239UL << 24) | (255UL << 16) | universe);
@@ -52,7 +59,7 @@ bool join(uint16_t universe) {
     if (nGroups >= MAX_GROUPS) return false;
     ip_mreq mreq;
     mreq.imr_multiaddr = multicastAddr(universe);
-    mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+    mreq.imr_interface = ethInterface();
     if (setsockopt(sock, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) != 0) {
         Serial.printf("[SACN] Beitritt Universe %u fehlgeschlagen\n", universe);
         return false;
@@ -77,6 +84,8 @@ void openSocket() {
     }
     uint8_t ttl = 8;
     setsockopt(sock, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
+    in_addr iface = ethInterface();
+    setsockopt(sock, IPPROTO_IP, IP_MULTICAST_IF, &iface, sizeof(iface));
     nGroups = 0;
     join(DISCOVERY_UNIVERSE);
     for (uint16_t u = 1; u <= 4; u++) join(u);
@@ -251,7 +260,7 @@ void listen(uint16_t universe) {
     // Gruppen voll: das älteste normale Universe verlassen (Platz 0 = Discovery bleibt)
     ip_mreq mreq;
     mreq.imr_multiaddr = multicastAddr(groups[1]);
-    mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+    mreq.imr_interface = ethInterface();
     setsockopt(sock, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mreq, sizeof(mreq));
     memmove(groups + 1, groups + 2, (nGroups - 2) * sizeof(groups[0]));
     nGroups--;

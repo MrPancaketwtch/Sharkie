@@ -1,7 +1,10 @@
 #pragma once
 
 #define SHARKIE_NAME    "Sharkie"
-#define SHARKIE_VERSION "0.3.0"
+// Die Version setzt beim Release die GitHub Action aus dem Git-Tag (v0.4.0 -> "0.4.0")
+#ifndef SHARKIE_VERSION
+#define SHARKIE_VERSION "0.4.0"
+#endif
 #define SHARKIE_HOSTNAME "sharkie"
 
 // Wie lange ohne DMX-Paket, bis das Signal als "weg" gilt
@@ -13,3 +16,7 @@
 #ifndef LLDP_PROMISCUOUS
 #define LLDP_PROMISCUOUS 0
 #endif
+
+// Hier sucht Sharkie nach Updates: version.txt und firmware.bin des neuesten Releases.
+// Funktioniert erst, wenn das Repo öffentlich ist.
+#define SHARKIE_RELEASE_URL "https://github.com/MrPancaketwtch/Sharkie/releases/latest/download"

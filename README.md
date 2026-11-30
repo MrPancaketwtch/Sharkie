@@ -46,6 +46,49 @@ Oder per Kommandozeile: `pio run -t upload && pio device monitor`
 Wenn du ein ST7789-Display hast, ändere in `platformio.ini` die Zeile `-DILI9341_DRIVER=1`
 zu `-DST7789_DRIVER=1`.
 
+## Updates
+
+Sharkie kann sich neue Firmware selbst holen oder per Ethernet bekommen. Jedes Update wird
+in den zweiten Firmware-Platz geschrieben und geprüft. Startet die neue Version nicht sauber,
+springt Sharkie automatisch auf die alte zurück.
+
+**Wichtig:** Die neue Speicheraufteilung (2 × 1,9 MB) muss **einmal per USB** geflasht werden.
+Danach geht alles über das Netz.
+
+### 1. Aus dem Internet (GitHub-Releases)
+- Sharkie sucht 30 s nach dem Start und dann alle 12 h nach einer neuen Version,
+  oder auf der Seite **System** mit „Nach Update suchen“.
+- Weg ins Internet: zuerst Ethernet, sonst das gespeicherte **WLAN** (z. B. Handy-Hotspot).
+- Installiert wird **nur nach Bestätigung** („Update installieren“), und nicht,
+  solange gesendet wird oder eine Bridge läuft.
+- Funktioniert erst, wenn das Repo öffentlich ist. Vorher zeigt Sharkie „kein Release“.
+
+### 2. Ohne Internet, per Laptop am Kabel
+1. Am Gerät: **System → Web-Freigabe (10 min)**
+2. Im Browser die IP von Sharkie öffnen (steht auf der Status-Seite)
+3. `firmware.bin` hochladen
+
+Oder direkt aus PlatformIO (ebenfalls nur bei aktiver Web-Freigabe):
+```
+pio run -e sharkie-ota -t upload --upload-port <IP von Sharkie>
+```
+
+### WLAN (Handy-Hotspot) einrichten
+1. Am Gerät: **System → WLAN einrichten (Hotspot)**
+2. Sharkie öffnet ein eigenes WLAN `Sharkie-XXXX`, Name und Passwort stehen auf dem Display
+3. Mit dem Handy verbinden, die Einrichtungsseite öffnet sich (sonst `http://192.168.4.1`)
+4. Name und Passwort des Hotspots eintragen und speichern
+
+WLAN wird nur für Update-Prüfungen kurz eingeschaltet. Art-Net und sACN laufen immer über Ethernet.
+
+### Neues Release veröffentlichen
+```
+git tag v0.4.1
+git push origin v0.4.1
+```
+Die GitHub Action baut die Firmware mit dieser Versionsnummer und hängt `firmware.bin`
+und `version.txt` an das Release.
+
 ## Bedienung
 
 | Aktion | Wirkung |
@@ -70,6 +113,7 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
 | **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
+| **System** | Version, Update-Status, WLAN, Web-Freigabe. Drücken = Menü: Update suchen/installieren, Web-Freigabe, WLAN einrichten |
 
 ### Hinweise
 
@@ -103,6 +147,10 @@ src/net/NetUniverse.h  gemeinsame Daten für Art-Net- und sACN-Universes
 src/dmx/DmxPort.*    DMX senden/empfangen (Bibliothek esp_dmx)
 src/ui/Input.*       Drehencoder und Tasten
 src/ui/Ui.*          Bildschirmseiten
+src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
+src/sys/WebUi.*      Weboberfläche: Upload, WLAN-Einrichtung, PlatformIO-OTA
+src/sys/Settings.*   gespeicherte Einstellungen
+.github/workflows/   baut Firmware und Releases
 ```
 
 ## Nächste Schritte
@@ -111,7 +159,9 @@ src/ui/Ui.*          Bildschirmseiten
 - [x] LLDP/CDP: Switch-Name, Port, VLAN
 - [x] Art-Net empfangen/senden, Bridge Art-Net ↔ DMX
 - [x] sACN (E1.31) empfangen/senden, Bridge
+- [x] Updates über Internet (LAN/WLAN) und lokal über Ethernet
 - [ ] Einstellungen (Universe, Ziel) dauerhaft speichern
+- [ ] Firmware signieren (nur eigene Updates zulassen)
 - [ ] DMX-Timing messen (Break, MAB)
 - [ ] RDM: Geräte finden, Adresse setzen
 - [ ] Akku-Anzeige
