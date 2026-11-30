@@ -140,14 +140,7 @@ void handlePacket(int len) {
 
 void updateFps() {
     uint32_t now = millis();
-    for (auto& u : universes) {
-        if (!u.used) continue;
-        if (now - u.fpsStart >= 1000) {
-            u.fps = u.fpsCount * 1000.0f / (now - u.fpsStart);
-            u.fpsCount = 0;
-            u.fpsStart = now;
-        }
-    }
+    for (auto& u : universes) netUniverseUpdateFps(u, now);
 }
 }  // namespace
 
@@ -199,8 +192,8 @@ const Universe* findUniverse(uint16_t address) {
     return nullptr;
 }
 
-bool active(const Universe& u) { return u.used && millis() - u.lastMs < 1000; }
-bool conflict(const Universe& u) { return u.conflictMs && millis() - u.conflictMs < 3000; }
+bool active(const Universe& u) { return netUniverseActive(u); }
+bool conflict(const Universe& u) { return netUniverseConflict(u); }
 
 void sendDmx(uint16_t address, const uint8_t* data, uint16_t length) {
     if (!started) return;

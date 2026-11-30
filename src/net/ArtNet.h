@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <IPAddress.h>
+#include "NetUniverse.h"
 
 // Art-Net 4 über UDP-Port 6454: ArtDmx senden/empfangen, Nodes finden (ArtPoll),
 // und auf ArtPoll antworten, damit Pulte Sharkie als Node sehen.
@@ -9,20 +10,7 @@ namespace ArtNet {
 const uint8_t MAX_UNIVERSES = 8;
 const uint8_t MAX_NODES = 12;
 
-struct Universe {
-    bool used = false;
-    uint16_t address = 0;      // 15-Bit Port-Address (Net:SubNet:Universe)
-    IPAddress source;
-    uint8_t data[513] = {0};   // data[1..512] = Kanäle (Index 0 ungenutzt)
-    uint16_t length = 0;
-    float fps = 0;
-    uint32_t packets = 0;
-    uint32_t lastMs = 0;
-    uint32_t conflictMs = 0;   // zuletzt zweite Quelle auf demselben Universe gesehen
-    // intern
-    uint32_t fpsStart = 0;
-    uint32_t fpsCount = 0;
-};
+using Universe = NetUniverse;
 
 struct Node {
     IPAddress ip;

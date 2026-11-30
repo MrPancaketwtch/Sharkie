@@ -1,7 +1,7 @@
 #pragma once
 
 #define SHARKIE_NAME    "Sharkie"
-#define SHARKIE_VERSION "0.2.0"
+#define SHARKIE_VERSION "0.3.0"
 #define SHARKIE_HOSTNAME "sharkie"
 
 // Wie lange ohne DMX-Paket, bis das Signal als "weg" gilt

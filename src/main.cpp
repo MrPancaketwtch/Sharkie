@@ -6,6 +6,7 @@
 #include "Router.h"
 #include "net/Network.h"
 #include "net/ArtNet.h"
+#include "net/Sacn.h"
 #include "dmx/DmxPort.h"
 #include "ui/Input.h"
 #include "ui/Ui.h"
@@ -19,11 +20,13 @@ void setup() {
     Dmx::begin();
     Network::begin();
     ArtNet::begin();
+    Sacn::begin();
 }
 
 void loop() {
     Dmx::update();
     ArtNet::update();
+    Sacn::update();
     Router::update();
     Ui::handle(Input::poll());
     Ui::update();

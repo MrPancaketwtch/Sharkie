@@ -66,9 +66,10 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **Switch (LLDP/CDP)** | Switch-Name, Port, Port-Beschreibung, VLAN, Mgmt-IP, PoE, Modell |
 | **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern) |
 | **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drücken, dann Drehen = blättern, Drücken = nächstes Universe |
+| **sACN Monitor** | empfangene sACN-Universes mit Quellenname, Priorität und fps, warnt bei mehreren Quellen. Bedienung wie Art-Net Monitor |
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
-| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Art-Net / beides. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
-| **Bridge** | Art-Net → DMX oder DMX → Art-Net. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
+| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
+| **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
 
 ### Hinweise
 
@@ -78,7 +79,14 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
   Manche Pulte zählen in ihrer Oberfläche ab 1, dann ist „Universe 1“ am Pult hier die 0.
 - Sharkie sendet Art-Net als Broadcast ins eigene Subnetz und antwortet auf ArtPoll,
   erscheint also in der Node-Liste von Pulten.
-- **Bridge Art-Net → DMX** hält bei Signalverlust den letzten Stand („hold last look“).
+- **Bridge Netz → DMX** hält bei Signalverlust den letzten Stand („hold last look“).
+- **sACN-Universes** zählen ab 1. sACN läuft per Multicast: Sharkie hört auf Universe 1–4,
+  auf das auf „Bridge“ eingestellte und auf alle, die Quellen per Universe-Discovery melden.
+  Wegen eines Limits im Netzwerk-Stack sind das höchstens 5 Universes gleichzeitig;
+  ein neu eingestelltes Bridge-Universe verdrängt dann das älteste.
+- Bei sACN gewinnt die Quelle mit der **höchsten Priorität**. Bei gleicher Priorität
+  zeigt Sharkie eine Warnung und folgt der zuerst gesehenen Quelle (kein HTP-Merge).
+- Beim Stoppen sendet Sharkie über sACN ein „Stream Terminated“, damit Empfänger sofort umschalten.
 
 ## Aufbau des Codes
 
@@ -90,6 +98,8 @@ src/Router.*         wer sendet wohin (manuell, Bridge)
 src/net/Network.*    Ethernet, Link- und DHCP-Status
 src/net/Lldp.*       LLDP/CDP mitlesen
 src/net/ArtNet.*     Art-Net senden/empfangen, ArtPoll
+src/net/Sacn.*       sACN/E1.31 senden/empfangen, Universe-Discovery
+src/net/NetUniverse.h  gemeinsame Daten für Art-Net- und sACN-Universes
 src/dmx/DmxPort.*    DMX senden/empfangen (Bibliothek esp_dmx)
 src/ui/Input.*       Drehencoder und Tasten
 src/ui/Ui.*          Bildschirmseiten
@@ -100,7 +110,7 @@ src/ui/Ui.*          Bildschirmseiten
 - [ ] Ping zu Gateway/Ziel
 - [x] LLDP/CDP: Switch-Name, Port, VLAN
 - [x] Art-Net empfangen/senden, Bridge Art-Net ↔ DMX
-- [ ] sACN (E1.31)
+- [x] sACN (E1.31) empfangen/senden, Bridge
 - [ ] Einstellungen (Universe, Ziel) dauerhaft speichern
 - [ ] DMX-Timing messen (Break, MAB)
 - [ ] RDM: Geräte finden, Adresse setzen

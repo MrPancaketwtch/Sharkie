@@ -5,6 +5,7 @@
 #include "net/Network.h"
 #include "net/Lldp.h"
 #include "net/ArtNet.h"
+#include "net/Sacn.h"
 #include "dmx/DmxPort.h"
 
 namespace Ui {
@@ -19,11 +20,11 @@ const int HEADER_H = 24;
 const uint16_t GRID_PER_PAGE = 32;
 
 enum class Page : uint8_t {
-    Status, Network, Switch, DmxMonitor, ArtMonitor, ArtNodes, Send, Bridge, Count
+    Status, Network, Switch, DmxMonitor, ArtMonitor, SacnMonitor, ArtNodes, Send, Bridge, Count
 };
 const char* PAGE_TITLES[] = {
     "Status", "Netzwerk", "Switch (LLDP/CDP)", "DMX Monitor",
-    "Art-Net Monitor", "Art-Net Nodes", "Senden", "Bridge"
+    "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "Senden", "Bridge"
 };
 
 Page page = Page::Status;
@@ -32,17 +33,17 @@ uint32_t lastDrawMs = 0;
 
 // DMX Monitor
 uint16_t dmxFirst = 1;
-// Art-Net Monitor
-uint8_t artSel = 0;
-uint16_t artFirst = 1;
+// Art-Net / sACN Monitor
+uint8_t artSel = 0, sacnSel = 0;
+uint16_t artFirst = 1, sacnFirst = 1;
 // Senden
 uint16_t sendChannel = 1;
 bool sendAdjustValue = false;
 // Bridge
-enum BridgeRow : uint8_t { RowMode, RowUniverse, RowAction, RowCount };
+enum BridgeRow : uint8_t { RowMode, RowProtocol, RowUniverse, RowAction, RowCount };
 uint8_t bridgeRow = RowMode;
 bool bridgeAdjust = false;
-Router::Route bridgeMode = Router::Route::ArtnetToDmx;
+Router::Route bridgeMode = Router::Route::NetToDmx;
 
 // ---------- Hilfsfunktionen ----------
 
@@ -70,7 +71,7 @@ String ipOrDash(const IPAddress& ip, bool valid) {
 }
 
 bool isBridge(Router::Route r) {
-    return r == Router::Route::ArtnetToDmx || r == Router::Route::DmxToArtnet;
+    return r == Router::Route::NetToDmx || r == Router::Route::DmxToNet;
 }
 
 void indicator(int x, const char* label, uint16_t color) {
@@ -87,14 +88,17 @@ void drawHeader() {
     frame.drawString(PAGE_TITLES[(int)page], 6, HEADER_H / 2, 2);
 
     const NetStatus& n = Network::status();
-    bool artActive = false;
+    bool netActive = false;
     for (uint8_t i = 0; i < ArtNet::universeCount(); i++) {
-        if (ArtNet::active(ArtNet::universe(i))) artActive = true;
+        if (netUniverseActive(ArtNet::universe(i))) netActive = true;
+    }
+    for (uint8_t i = 0; i < Sacn::universeCount(); i++) {
+        if (netUniverseActive(Sacn::universe(i))) netActive = true;
     }
     uint16_t dmxColor = Dmx::mode() == Dmx::Mode::Send ? TFT_ORANGE
                       : Dmx::stats().signal            ? TFT_GREEN : TFT_DARKGREY;
     indicator(W - 98, "ETH", n.linkUp ? TFT_GREEN : TFT_RED);
-    indicator(W - 54, "ART", artActive ? TFT_GREEN : TFT_DARKGREY);
+    indicator(W - 54, "NET", netActive ? TFT_GREEN : TFT_DARKGREY);
     indicator(W - 10, "DMX", dmxColor);
 }
 
@@ -144,16 +148,20 @@ void drawStatus() {
             d.signal ? TFT_GREEN : TFT_DARKGREY);
     }
     y += dy;
-    uint8_t active = 0;
+    uint8_t art = 0, sacn = 0;
     for (uint8_t i = 0; i < ArtNet::universeCount(); i++) {
-        if (ArtNet::active(ArtNet::universe(i))) active++;
+        if (netUniverseActive(ArtNet::universe(i))) art++;
     }
-    row(y, "Art-Net", active ? String(active) + " Universe(s) aktiv" : "keine Daten",
-        active ? TFT_GREEN : TFT_DARKGREY); y += dy;
+    for (uint8_t i = 0; i < Sacn::universeCount(); i++) {
+        if (netUniverseActive(Sacn::universe(i))) sacn++;
+    }
+    String net = (art || sacn) ? "Art-Net " + String(art) + ", sACN " + sacn + " aktiv"
+                               : String("keine Daten");
+    row(y, "Netz-DMX", net, (art || sacn) ? TFT_GREEN : TFT_DARKGREY); y += dy;
 
     Router::Route r = Router::route();
     String rs = Router::routeName(r);
-    if (r == Router::Route::Manual) rs += String(" > ") + Router::targetName(Router::target());
+    if (r == Router::Route::Manual) rs += " > " + Router::targetName(Router::target());
     if (r != Router::Route::Off) rs += "  U" + String(Router::universe());
     row(y, "Route", rs, r == Router::Route::Off ? TFT_WHITE : TFT_ORANGE);
 
@@ -227,27 +235,43 @@ void drawDmxMonitor() {
     drawChannelGrid(Dmx::rxData(), dmxFirst, -1, HEADER_H + 22);
 }
 
-void drawArtMonitor() {
-    uint8_t count = ArtNet::universeCount();
+void drawNetMonitor(bool sacn) {
+    uint8_t count = sacn ? Sacn::universeCount() : ArtNet::universeCount();
+    uint8_t& sel = sacn ? sacnSel : artSel;
     if (count == 0) {
         int y = HEADER_H + 30;
-        text(8, y, "Keine Art-Net-Daten empfangen.", TFT_LIGHTGREY); y += 24;
-        text(8, y, Network::status().hasIp ? "Lausche auf UDP-Port 6454."
-                                           : "Erst wird eine IP gebraucht.", TFT_DARKGREY);
+        text(8, y, sacn ? "Keine sACN-Daten empfangen." : "Keine Art-Net-Daten empfangen.", TFT_LIGHTGREY);
+        y += 24;
+        if (!Network::status().hasIp) {
+            text(8, y, "Erst wird eine IP gebraucht.", TFT_DARKGREY);
+        } else if (sacn) {
+            text(8, y, "Lausche auf Universe 1-4 und alle", TFT_DARKGREY); y += 18;
+            text(8, y, "per Discovery gemeldeten.", TFT_DARKGREY); y += 18;
+            text(8, y, "Andere: auf 'Bridge' einstellen.", TFT_DARKGREY);
+        } else {
+            text(8, y, "Lausche auf UDP-Port 6454.", TFT_DARKGREY);
+        }
         return;
     }
-    if (artSel >= count) artSel = 0;
-    const ArtNet::Universe& u = ArtNet::universe(artSel);
-    bool act = ArtNet::active(u);
-    text(6, HEADER_H + 2, "U " + ArtNet::formatAddress(u.address) + "   [" + (artSel + 1) + "/" + count + "]",
-         TFT_YELLOW);
-    if (ArtNet::conflict(u)) {
-        text(6, HEADER_H + 20, "2 QUELLEN! zuletzt " + u.source.toString(), TFT_ORANGE);
+    if (sel >= count) sel = 0;
+    const NetUniverse& u = sacn ? Sacn::universe(sel) : ArtNet::universe(sel);
+    bool act = netUniverseActive(u);
+    String title = "U " + (sacn ? String(u.address) : ArtNet::formatAddress(u.address));
+    if (sacn) title += "  Prio " + String(u.priority);
+    text(6, HEADER_H + 2, title + "   [" + (sel + 1) + "/" + count + "]", TFT_YELLOW);
+    String line;
+    uint16_t color;
+    if (netUniverseConflict(u)) {
+        line = sacn ? "Mehrere Quellen! Prio " + String(u.priority) + "/" + u.otherPriority
+                    : "2 QUELLEN! zuletzt " + u.source.toString();
+        color = TFT_ORANGE;
     } else {
-        text(6, HEADER_H + 20, u.source.toString() + "  " + (act ? String(u.fps, 1) + " fps" : String("weg")) +
-             "  " + u.length + " Kan.", act ? TFT_GREEN : TFT_DARKGREY);
+        String who = sacn && u.sourceName[0] ? clip(u.sourceName, 14) : u.source.toString();
+        line = who + "  " + (act ? String(u.fps, 1) + " fps" : String("weg")) + "  " + u.length + " Kan.";
+        color = act ? TFT_GREEN : TFT_DARKGREY;
     }
-    drawChannelGrid(u.data, artFirst, -1, HEADER_H + 40);
+    text(6, HEADER_H + 20, line, color);
+    drawChannelGrid(u.data, sacn ? sacnFirst : artFirst, -1, HEADER_H + 40);
 }
 
 void drawArtNodes() {
@@ -271,16 +295,16 @@ void drawSend() {
         text(8, y, "Senden ist AUS", TFT_LIGHTGREY, 4); y += 34;
         row(y, "Ziel", Router::targetName(t), TFT_YELLOW); y += 22;
         if (t != Router::Target::Xlr) {
-            row(y, "Universe", ArtNet::formatAddress(Router::universe())); y += 22;
+            row(y, "Universe", Router::formatUniverse(Router::universe())); y += 22;
         }
         y += 8;
         text(8, y, "Druecken       = Senden starten", TFT_DARKGREY); y += 18;
         text(8, y, "Lang druecken  = Ziel wechseln", TFT_DARKGREY); y += 18;
-        text(8, y, "Universe stellst du auf 'Bridge' ein", TFT_DARKGREY);
+        text(8, y, "Protokoll + Universe: Seite 'Bridge'", TFT_DARKGREY);
         return;
     }
     char info[64];
-    snprintf(info, sizeof(info), "SENDET > %s   K%u = %u  [%s]", Router::targetName(t), sendChannel,
+    snprintf(info, sizeof(info), "SENDET > %s  K%u = %u [%s]", Router::targetName(t).c_str(), sendChannel,
              Dmx::txData()[sendChannel], sendAdjustValue ? "Wert" : "Kanal");
     text(6, HEADER_H + 4, info, TFT_ORANGE);
     uint16_t first = ((sendChannel - 1) / GRID_PER_PAGE) * GRID_PER_PAGE + 1;
@@ -291,10 +315,11 @@ void drawBridge() {
     Router::Route running = Router::route();
     bool on = isBridge(running);
     int y = HEADER_H + 10;
-    const char* labels[RowCount] = {"Modus", "Universe", "Aktion"};
+    const char* labels[RowCount] = {"Modus", "Protokoll", "Universe", "Aktion"};
     String values[RowCount] = {
         Router::routeName(on ? running : bridgeMode),
-        ArtNet::formatAddress(Router::universe()),
+        Router::protocolName(Router::protocol()),
+        Router::formatUniverse(Router::universe()),
         on ? "Stoppen" : "Starten",
     };
     for (uint8_t r = 0; r < RowCount; r++) {
@@ -305,19 +330,20 @@ void drawBridge() {
         frame.drawString(labels[r], 8, y, 2);
         frame.setTextColor(r == RowAction ? (on ? TFT_ORANGE : TFT_GREEN) : TFT_WHITE);
         frame.drawString(values[r], 100, y, 2);
-        y += 26;
+        y += 24;
     }
-    y += 6;
+    y += 4;
     if (on) {
-        text(8, y, "LAEUFT", TFT_ORANGE, 4); y += 30;
-        if (running == Router::Route::ArtnetToDmx) {
+        text(8, y, "LAEUFT", TFT_ORANGE, 4); y += 28;
+        String pn = Router::protocolName(Router::protocol());
+        if (running == Router::Route::NetToDmx) {
             bool in = Router::bridgeHasInput();
-            text(8, y, in ? "Art-Net kommt an, DMX wird gesendet"
-                          : "Kein Art-Net, letzter Stand wird gehalten",
+            text(8, y, in ? pn + " kommt an, DMX wird gesendet"
+                          : "Kein " + pn + ", letzter Stand bleibt",
                  in ? TFT_GREEN : TFT_ORANGE);
         } else {
             bool in = Dmx::stats().signal;
-            text(8, y, in ? "DMX kommt an, Art-Net wird gesendet" : "Kein DMX am Eingang",
+            text(8, y, in ? "DMX kommt an, " + pn + " wird gesendet" : String("Kein DMX am Eingang"),
                  in ? TFT_GREEN : TFT_ORANGE);
         }
     } else {
@@ -334,7 +360,8 @@ void draw() {
         case Page::Network:    drawNetwork(); break;
         case Page::Switch:     drawSwitch(); break;
         case Page::DmxMonitor: drawDmxMonitor(); break;
-        case Page::ArtMonitor: drawArtMonitor(); break;
+        case Page::ArtMonitor:  drawNetMonitor(false); break;
+        case Page::SacnMonitor: drawNetMonitor(true); break;
         case Page::ArtNodes:   drawArtNodes(); break;
         case Page::Send:       drawSend(); break;
         case Page::Bridge:     drawBridge(); break;
@@ -367,7 +394,7 @@ void stopManualSend() {
 
 void handleBridgeEdit(Input::Event e, int dir) {
     if (bridgeAdjust) {
-        if (dir) Router::setUniverse(constrain((int)Router::universe() + dir, 0, 32767));
+        if (dir) Router::setUniverse((int32_t)Router::universe() + dir);
         if (e == Input::Event::Click || e == Input::Event::Back) bridgeAdjust = false;
         return;
     }
@@ -377,9 +404,14 @@ void handleBridgeEdit(Input::Event e, int dir) {
     bool on = isBridge(Router::route());
     switch (bridgeRow) {
         case RowMode:
-            bridgeMode = bridgeMode == Router::Route::ArtnetToDmx ? Router::Route::DmxToArtnet
-                                                                 : Router::Route::ArtnetToDmx;
+            bridgeMode = bridgeMode == Router::Route::NetToDmx ? Router::Route::DmxToNet
+                                                              : Router::Route::NetToDmx;
             if (on) Router::start(bridgeMode);   // laufende Bridge direkt umschalten
+            break;
+        case RowProtocol:
+            Router::setProtocol(Router::protocol() == Router::Protocol::ArtNet ? Router::Protocol::Sacn
+                                                                               : Router::Protocol::ArtNet);
+            if (on) Router::start(Router::route());
             break;
         case RowUniverse:
             bridgeAdjust = true;
@@ -401,6 +433,13 @@ void handleEdit(Input::Event e) {
             if (dir) scrollGrid(artFirst, dir);
             if (e == Input::Event::Click && ArtNet::universeCount()) {
                 artSel = (artSel + 1) % ArtNet::universeCount();
+            }
+            if (e == Input::Event::Back) editing = false;
+            break;
+        case Page::SacnMonitor:
+            if (dir) scrollGrid(sacnFirst, dir);
+            if (e == Input::Event::Click && Sacn::universeCount()) {
+                sacnSel = (sacnSel + 1) % Sacn::universeCount();
             }
             if (e == Input::Event::Back) editing = false;
             break;
@@ -429,6 +468,7 @@ void handleClickOnPage() {
     switch (page) {
         case Page::DmxMonitor:
         case Page::ArtMonitor:
+        case Page::SacnMonitor:
             editing = true;
             break;
         case Page::ArtNodes:
@@ -468,9 +508,9 @@ void handle(Input::Event e) {
         handleClickOnPage();
     } else if (e == Input::Event::LongPress && page == Page::Send) {
         Router::Target t = Router::target();
-        Router::setTarget(t == Router::Target::Xlr ? Router::Target::Artnet
-                        : t == Router::Target::Artnet ? Router::Target::Both
-                                                      : Router::Target::Xlr);
+        Router::setTarget(t == Router::Target::Xlr ? Router::Target::Net
+                        : t == Router::Target::Net ? Router::Target::Both
+                                                   : Router::Target::Xlr);
     }
     lastDrawMs = 0;   // sofort neu zeichnen
 }
