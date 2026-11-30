@@ -62,17 +62,23 @@ Signiert ist die Firmware zusammen mit ihrer Versionsnummer (ECDSA P-256). So l�
 weder fremde Firmware noch eine alte Version als „neu“ unterschieben. Die Prüfung passiert,
 **bevor** auf die neue Firmware umgeschaltet wird.
 
-**Einmalig einrichten** (auf deinem PC, z. B. in Git Bash):
+**Einmalig einrichten** (ist erledigt, nur für einen neuen Schlüssel nötig):
+
+Windows (PowerShell, braucht Git für Windows), am besten außerhalb des Repo-Ordners:
+```powershell
+& "C:\Program Files\Git\usr\bin\openssl.exe" ecparam -name prime256v1 -genkey -noout -out sharkie-signing-key.pem
+& "C:\Program Files\Git\usr\bin\openssl.exe" ec -in sharkie-signing-key.pem -pubout
+Get-Content sharkie-signing-key.pem | Set-Clipboard
 ```
-bash tools/make-signing-key.sh
-```
-1. Den Inhalt von `sharkie-signing-key.pem` auf GitHub als Secret anlegen:
-   Repo → Settings → Secrets and variables → Actions → **New repository secret**,
-   Name `SHARKIE_SIGNING_KEY`
-2. `sharkie-signing-key.pem` sicher aufheben (z. B. Passwort-Manager). **Nie committen**
-   (steht schon in `.gitignore`). Wer diese Datei hat, kann Firmware für Sharkie signieren.
-3. Die erzeugte `include/signing_key.h` (nur der öffentliche Schlüssel) committen und
-   Sharkie einmal per USB flashen.
+Linux/macOS/Git Bash: `bash tools/make-signing-key.sh`
+
+1. Den **kompletten** Inhalt von `sharkie-signing-key.pem` (mit den BEGIN-/END-Zeilen) auf GitHub
+   als Secret anlegen: Repo → Settings → Secrets and variables → Actions →
+   **New repository secret**, Name `SHARKIE_SIGNING_KEY`
+2. `sharkie-signing-key.pem` sicher aufheben (z. B. Passwort-Manager). **Nie committen.**
+   Wer diese Datei hat, kann Firmware für Sharkie signieren.
+3. Den öffentlichen Schlüssel (`-----BEGIN PUBLIC KEY-----` …) in `include/signing_key.h`
+   eintragen und Sharkie einmal per USB flashen.
 
 Ohne eingebauten Schlüssel zeigt Sharkie auf der Seite System „kein Schlüssel!“ und lehnt
 Updates ab. Ohne Secret bricht die GitHub Action beim Release ab, statt ein unsigniertes
