@@ -22,10 +22,11 @@ struct Button {
     bool pressed = false;
     bool longFired = false;
     uint32_t changedMs = 0;
+    explicit Button(uint8_t p) : pin(p) {}
 };
 
-Button encBtn{PIN_ENC_SW};
-Button backBtn{PIN_BTN_BACK};
+Button encBtn(PIN_ENC_SW);
+Button backBtn(PIN_BTN_BACK);
 
 const uint32_t DEBOUNCE_MS = 25;
 const uint32_t LONG_MS = 700;
