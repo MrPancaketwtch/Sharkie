@@ -13,12 +13,14 @@
 #include "sys/Settings.h"
 #include "sys/Updater.h"
 #include "sys/WebUi.h"
+#include "sys/Power.h"
 
 void setup() {
     Serial.begin(115200);
     Serial.printf("\n%s v%s startet\n", SHARKIE_NAME, SHARKIE_VERSION);
 
     Settings::begin();
+    Power::begin();
     Ui::begin();
     Input::begin();
     Dmx::begin();
@@ -36,6 +38,7 @@ void loop() {
     Router::update();
     WebUi::update();
     Updater::update();
+    Power::update();
     Ui::handle(Input::poll());
     Ui::update();
 }

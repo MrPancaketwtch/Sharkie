@@ -10,6 +10,9 @@
 #include "sys/Settings.h"
 #include "sys/Updater.h"
 #include "sys/Signature.h"
+#include "sys/Power.h"
+#include "net/Ping.h"
+#include "dmx/Rdm.h"
 #include "sys/WebUi.h"
 #include <WiFi.h>
 
@@ -25,11 +28,12 @@ const int HEADER_H = 24;
 const uint16_t GRID_PER_PAGE = 32;
 
 enum class Page : uint8_t {
-    Status, Network, Switch, DmxMonitor, ArtMonitor, SacnMonitor, ArtNodes, Send, Bridge, System, Count
+    Status, Network, PingPage, Switch, DmxMonitor, DmxTiming, ArtMonitor, SacnMonitor, ArtNodes,
+    RdmPage, Send, Bridge, System, Count
 };
 const char* PAGE_TITLES[] = {
-    "Status", "Netzwerk", "Switch (LLDP/CDP)", "DMX Monitor",
-    "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "Senden", "Bridge", "System"
+    "Status", "Netzwerk", "Ping", "Switch (LLDP/CDP)", "DMX Monitor", "DMX Timing",
+    "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "RDM", "Senden", "Bridge", "System"
 };
 
 Page page = Page::Status;
@@ -49,6 +53,18 @@ enum BridgeRow : uint8_t { RowMode, RowProtocol, RowUniverse, RowAction, RowCoun
 uint8_t bridgeRow = RowMode;
 bool bridgeAdjust = false;
 Router::Route bridgeMode = Router::Route::NetToDmx;
+// Ping
+enum PingTarget : uint8_t { PingGateway, PingDns, PingSwitch, PingInternet, PingCustom, PingCount };
+uint8_t pingRow = PingGateway;
+uint8_t customIp[4] = {192, 168, 1, 1};
+int8_t ipOctet = -1;               // >= 0: Oktett der eigenen IP wird bearbeitet
+// RDM
+uint8_t rdmSel = 0;
+bool rdmDetail = false;
+enum RdmRow : uint8_t { RdmIdentify, RdmAddress, RdmRowCount };
+uint8_t rdmRow = RdmIdentify;
+bool rdmAdjust = false;
+uint16_t rdmNewAddress = 1;
 // System
 enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, SysRowCount };
 uint8_t systemRow = RowCheck;
@@ -105,6 +121,17 @@ void drawHeader() {
     }
     uint16_t dmxColor = Dmx::mode() == Dmx::Mode::Send ? TFT_ORANGE
                       : Dmx::stats().signal            ? TFT_GREEN : TFT_DARKGREY;
+    // Akku / externe Versorgung
+    frame.setTextDatum(MR_DATUM);
+    if (Power::external()) {
+        frame.setTextColor(TFT_GREEN, TFT_NAVY);
+        frame.drawString(Power::batteryPresent() ? String("+") + Power::batteryPercent() + "%" : String("ext"),
+                         W - 132, HEADER_H / 2, 1);
+    } else if (Power::batteryPresent()) {
+        uint8_t pct = Power::batteryPercent();
+        frame.setTextColor(pct < 15 ? TFT_RED : pct < 30 ? TFT_ORANGE : TFT_WHITE, TFT_NAVY);
+        frame.drawString(String(pct) + "%", W - 132, HEADER_H / 2, 1);
+    }
     indicator(W - 98, "ETH", n.linkUp ? TFT_GREEN : TFT_RED);
     indicator(W - 54, "NET", netActive ? TFT_GREEN : TFT_DARKGREY);
     indicator(W - 10, "DMX", dmxColor);
@@ -362,6 +389,151 @@ void drawBridge() {
     }
 }
 
+IPAddress pingTargetIp(uint8_t t, bool& valid) {
+    const NetStatus& n = Network::status();
+    valid = n.hasIp;
+    switch (t) {
+        case PingGateway: return n.gateway;
+        case PingDns:     return n.dns;
+        case PingSwitch: {
+            Neighbor nb = Lldp::neighbor();
+            valid = valid && nb.valid && nb.hasMgmtIp;
+            return nb.mgmtIp;
+        }
+        case PingInternet: return IPAddress(1, 1, 1, 1);
+        default: return IPAddress(customIp[0], customIp[1], customIp[2], customIp[3]);
+    }
+}
+
+void drawPing() {
+    const char* names[PingCount] = {"Gateway", "DNS", "Switch", "Internet", "Eigene IP"};
+    int y = HEADER_H + 4;
+    Ping::Stats ps = Ping::stats();
+    for (uint8_t t = 0; t < PingCount; t++) {
+        bool valid;
+        IPAddress ip = pingTargetIp(t, valid);
+        bool sel = editing && pingRow == t;
+        if (sel) frame.fillRect(2, y - 1, W - 4, 19, TFT_DARKGREY);
+        bool active = ps.running && ps.target == ip && valid;
+        text(8, y, names[t], active ? TFT_GREEN : TFT_LIGHTGREY);
+        if (t == PingCustom && ipOctet >= 0) {
+            int x = 100;
+            for (int o = 0; o < 4; o++) {
+                String part = String(customIp[o]);
+                uint16_t c = o == ipOctet ? TFT_YELLOW : TFT_WHITE;
+                text(x, y, part, c);
+                x += frame.textWidth(part, 2);
+                if (o < 3) { text(x, y, ".", TFT_WHITE); x += frame.textWidth(".", 2); }
+            }
+        } else {
+            text(100, y, valid ? ip.toString() : String("-"), valid ? TFT_WHITE : TFT_DARKGREY);
+        }
+        y += 19;
+    }
+    y += 4;
+    frame.drawFastHLine(0, y, W, TFT_DARKGREY);
+    y += 6;
+    if (!ps.running) {
+        text(8, y, editing ? "Druecken = Ping starten/stoppen" : "Druecken = Ziel waehlen", TFT_DARKGREY);
+        return;
+    }
+    uint32_t lost = ps.sent - ps.received;
+    uint32_t lossPct = ps.sent ? lost * 100 / ps.sent : 0;
+    text(8, y, "Ping " + ps.target.toString(), TFT_YELLOW); y += 20;
+    if (ps.sent == 0) {
+        text(8, y, "warte ...", TFT_LIGHTGREY);
+        return;
+    }
+    text(8, y, ps.lastOk ? "Antwort " + String(ps.lastMs) + " ms  TTL " + ps.ttl : String("Zeitueberschreitung"),
+         ps.lastOk ? TFT_GREEN : TFT_RED, 4); y += 28;
+    text(8, y, String(ps.received) + "/" + ps.sent + " Antworten, " + lossPct + "% Verlust",
+         lossPct == 0 ? TFT_WHITE : TFT_ORANGE); y += 18;
+    if (ps.received) {
+        text(8, y, "min " + String(ps.minMs) + "  avg " + String(ps.sumMs / ps.received) + "  max " +
+             String(ps.maxMs) + " ms", TFT_LIGHTGREY);
+    }
+}
+
+void timingRow(int y, const char* label, uint32_t last, uint32_t mn, uint32_t mx, uint32_t limit) {
+    text(8, y, label, TFT_LIGHTGREY);
+    if (last == 0) { text(70, y, "-", TFT_DARKGREY); return; }
+    text(70, y, String(last) + " us", mn < limit ? TFT_RED : TFT_GREEN, 4);
+    text(190, y + 6, "min " + String(mn), mn < limit ? TFT_RED : TFT_WHITE);
+    text(255, y + 6, "max " + String(mx), TFT_WHITE);
+}
+
+void drawDmxTiming() {
+    const Dmx::Stats& d = Dmx::stats();
+    int y = HEADER_H + 6;
+    if (Dmx::mode() == Dmx::Mode::Send) {
+        text(8, y, "Sharkie sendet gerade selbst.", TFT_ORANGE);
+        return;
+    }
+    if (!d.signal) {
+        text(8, y, "Kein DMX am Eingang.", TFT_DARKGREY);
+        return;
+    }
+    timingRow(y, "Break", d.breakUs, d.breakMin, d.breakMax, Dmx::BREAK_MIN_US); y += 34;
+    timingRow(y, "MAB", d.mabUs, d.mabMin, d.mabMax, Dmx::MAB_MIN_US); y += 34;
+    char info[64];
+    snprintf(info, sizeof(info), "%.1f fps   %u Kanaele   SC 0x%02X", d.fps, d.slots, d.startCode);
+    text(8, y, info, TFT_WHITE); y += 20;
+    snprintf(info, sizeof(info), "%lu Pakete   %lu Fehler", (unsigned long)d.packets, (unsigned long)d.errors);
+    text(8, y, info, d.errors ? TFT_ORANGE : TFT_WHITE); y += 24;
+    text(8, y, "Norm: Break >= 88 us, MAB >= 8 us", TFT_DARKGREY); y += 18;
+    text(8, y, "Druecken = Min/Max zuruecksetzen", TFT_DARKGREY);
+}
+
+void drawRdm() {
+    bool busy = Rdm::busy();
+    uint8_t count = Rdm::count();
+    int y = HEADER_H + 4;
+    String m = Rdm::message();
+    if (!rdmDetail) {
+        text(6, y, m.length() ? m : String("Druecken = Geraete suchen"),
+             Rdm::state() == Rdm::State::Error ? TFT_ORANGE : busy ? TFT_YELLOW : TFT_LIGHTGREY);
+        y += 20;
+        if (count == 0) {
+            text(8, y + 10, "Sharkie muss der einzige Sender", TFT_DARKGREY);
+            text(8, y + 28, "auf der Linie sein: Pult abziehen!", TFT_DARKGREY);
+            text(8, y + 52, "Lang druecken = neu suchen", TFT_DARKGREY);
+            return;
+        }
+        if (rdmSel >= count) rdmSel = 0;
+        uint8_t first = rdmSel >= 9 ? rdmSel - 8 : 0;
+        for (uint8_t i = first; i < count && y < H - 18; i++) {
+            Rdm::Device d = Rdm::device(i);
+            if (editing && i == rdmSel) frame.fillRect(2, y - 1, W - 4, 19, TFT_DARKGREY);
+            String name = d.label[0] ? d.label : d.model[0] ? d.model : Rdm::uidText(d);
+            text(6, y, d.address && d.address != 0xFFFF ? String(d.address) : String("-"), TFT_YELLOW);
+            text(46, y, clip(name, 24), d.identify ? TFT_ORANGE : TFT_WHITE);
+            y += 19;
+        }
+        if (editing) text(6, H - 16, "Druecken = Details, lang = neu suchen", TFT_DARKGREY, 1);
+        return;
+    }
+    Rdm::Device d = Rdm::device(rdmSel);
+    row(y, "UID", Rdm::uidText(d)); y += 19;
+    row(y, "Hersteller", d.manufacturer[0] ? d.manufacturer : "-"); y += 19;
+    row(y, "Modell", d.model[0] ? d.model : (d.infoOk ? String("ID ") + d.modelId : String("-"))); y += 19;
+    row(y, "Name", d.label[0] ? d.label : "-"); y += 19;
+    row(y, "Kanaele", d.infoOk ? String(d.footprint) : String("-")); y += 19;
+    row(y, "Modus", d.infoOk && d.personalities ? String(d.personality) + " von " + d.personalities : String("-"));
+    y += 24;
+    const char* labels[RdmRowCount] = {"Identify", "Startadresse"};
+    String values[RdmRowCount] = {
+        d.identify ? "AN" : "aus",
+        rdmAdjust ? String(rdmNewAddress) + "  (Druecken = setzen)" : String(d.address),
+    };
+    for (uint8_t r = 0; r < RdmRowCount; r++) {
+        if (rdmRow == r) frame.fillRect(2, y - 1, W - 4, 20, rdmAdjust ? TFT_OLIVE : TFT_DARKGREY);
+        text(8, y, labels[r], TFT_LIGHTGREY);
+        text(110, y, values[r], r == 0 && d.identify ? TFT_ORANGE : TFT_WHITE);
+        y += 21;
+    }
+    text(6, H - 16, busy ? m : String("BUT1 = zurueck zur Liste"), busy ? TFT_YELLOW : TFT_DARKGREY, 1);
+}
+
 void drawSystem() {
     Updater::Status us = Updater::status();
     int y = HEADER_H + 6;
@@ -386,7 +558,11 @@ void drawSystem() {
         row(y, "WLAN", wifi); y += dy;
         String web = WebUi::unlocked() ? "frei, noch " + String(WebUi::unlockRemainingS() / 60 + 1) + " min"
                                        : String("gesperrt");
-        row(y, "Web", web, WebUi::unlocked() ? TFT_ORANGE : TFT_WHITE); y += dy + 6;
+        row(y, "Web", web, WebUi::unlocked() ? TFT_ORANGE : TFT_WHITE); y += dy;
+        String bat = Power::batteryPresent() ? String(Power::batteryVolts(), 2) + " V, " +
+                                               Power::batteryPercent() + "%" : String("nicht erkannt");
+        if (Power::external()) bat += " (laedt / extern)";
+        row(y, "Akku", bat); y += dy + 4;
     }
 
     const char* labels[SysRowCount] = {
@@ -428,6 +604,9 @@ void draw() {
     switch (page) {
         case Page::Status:     drawStatus(); break;
         case Page::Network:    drawNetwork(); break;
+        case Page::PingPage:   drawPing(); break;
+        case Page::DmxTiming:  drawDmxTiming(); break;
+        case Page::RdmPage:    drawRdm(); break;
         case Page::Switch:     drawSwitch(); break;
         case Page::DmxMonitor: drawDmxMonitor(); break;
         case Page::ArtMonitor:  drawNetMonitor(false); break;
@@ -530,6 +709,71 @@ void handleEdit(Input::Event e) {
         case Page::Bridge:
             handleBridgeEdit(e, dir);
             break;
+        case Page::PingPage:
+            if (ipOctet >= 0) {
+                if (dir) customIp[ipOctet] = (uint8_t)(customIp[ipOctet] + dir);
+                if (e == Input::Event::Click) {
+                    if (++ipOctet > 3) {
+                        ipOctet = -1;
+                        Ping::start(IPAddress(customIp[0], customIp[1], customIp[2], customIp[3]));
+                    }
+                }
+                if (e == Input::Event::Back) ipOctet = -1;
+                break;
+            }
+            if (dir) pingRow = (pingRow + PingCount + dir) % PingCount;
+            if (e == Input::Event::Back) editing = false;
+            if (e == Input::Event::Click) {
+                bool valid;
+                IPAddress ip = pingTargetIp(pingRow, valid);
+                Ping::Stats ps = Ping::stats();
+                if (pingRow == PingCustom && !(ps.running && ps.target == ip)) {
+                    ipOctet = 0;                       // erst IP eingeben
+                } else if (ps.running && ps.target == ip) {
+                    Ping::stop();
+                } else if (valid) {
+                    Ping::start(ip);
+                }
+            }
+            break;
+        case Page::DmxTiming:
+            Dmx::resetTiming();
+            editing = false;
+            break;
+        case Page::RdmPage:
+            if (Rdm::busy()) break;                    // während RDM-Vorgang nichts ändern
+            if (!rdmDetail) {
+                if (dir && Rdm::count()) rdmSel = (rdmSel + Rdm::count() + dir) % Rdm::count();
+                if (e == Input::Event::LongPress) Rdm::discover();
+                if (e == Input::Event::Click && Rdm::count()) {
+                    rdmDetail = true;
+                    rdmRow = RdmIdentify;
+                    rdmAdjust = false;
+                }
+                if (e == Input::Event::Back) editing = false;
+                break;
+            }
+            if (rdmAdjust) {
+                if (dir) rdmNewAddress = constrain((int)rdmNewAddress + dir, 1, 512);
+                if (e == Input::Event::Click) {
+                    Rdm::setAddress(rdmSel, rdmNewAddress);
+                    rdmAdjust = false;
+                }
+                if (e == Input::Event::Back) rdmAdjust = false;
+                break;
+            }
+            if (dir) rdmRow = (rdmRow + RdmRowCount + dir) % RdmRowCount;
+            if (e == Input::Event::Click) {
+                Rdm::Device d = Rdm::device(rdmSel);
+                if (rdmRow == RdmIdentify) {
+                    Rdm::identify(rdmSel, !d.identify);
+                } else {
+                    rdmNewAddress = d.address >= 1 && d.address <= 512 ? d.address : 1;
+                    rdmAdjust = true;
+                }
+            }
+            if (e == Input::Event::Back) rdmDetail = false;
+            break;
         case Page::System:
             if (dir) systemRow = (systemRow + SysRowCount + dir) % SysRowCount;
             if (e == Input::Event::Back) editing = false;
@@ -573,6 +817,17 @@ void handleClickOnPage() {
         case Page::System:
             editing = true;
             systemRow = RowCheck;
+            break;
+        case Page::PingPage:
+            editing = true;
+            break;
+        case Page::DmxTiming:
+            Dmx::resetTiming();
+            break;
+        case Page::RdmPage:
+            editing = true;
+            rdmDetail = false;
+            if (Rdm::count() == 0 && !Rdm::busy()) Rdm::discover();
             break;
         default:
             break;

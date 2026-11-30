@@ -6,6 +6,7 @@
 #include "config.h"
 #include "Settings.h"
 #include "Signature.h"
+#include "Power.h"
 #include "WebUi.h"
 #include "Router.h"
 #include "net/Network.h"
@@ -260,6 +261,10 @@ bool install() {
     if (status().state != State::Available) return false;
     if (Router::route() != Router::Route::Off) {
         setState(State::Available, "erst Senden/Bridge stoppen");
+        return false;
+    }
+    if (!Power::external() && Power::batteryPresent() && Power::batteryPercent() < 20) {
+        setState(State::Available, "Akku zu leer, bitte laden");
         return false;
     }
     return startTask(installTask, "upd-install");

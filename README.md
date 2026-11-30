@@ -145,16 +145,31 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 |---|---|
 | **Status** | Link, IP, Switch/Port, VLAN, DMX, Art-Net, aktive Route |
 | **Netzwerk** | Speed/Duplex, MAC, IP, Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator) |
+| **Ping** | Dauer-Ping auf Gateway, DNS, Switch (aus LLDP/CDP), Internet (1.1.1.1) oder eine eigene IP. Zeigt Antwortzeit, Verlust, min/avg/max. Drücken, Ziel wählen, Drücken = Start/Stopp. Bei „Eigene IP“ Oktett für Oktett eindrehen |
 | **Switch (LLDP/CDP)** | Switch-Name, Port, Port-Beschreibung, VLAN, Mgmt-IP, PoE, Modell |
 | **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern) |
+| **DMX Timing** | Break- und MAB-Länge des eingehenden Signals (aktuell, min, max) mit Prüfung gegen die Norm (Break ≥ 88 µs, MAB ≥ 8 µs), fps, Fehler. Drücken = Min/Max zurücksetzen |
 | **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drücken, dann Drehen = blättern, Drücken = nächstes Universe |
 | **sACN Monitor** | empfangene sACN-Universes mit Quellenname, Priorität und fps, warnt bei mehreren Quellen. Bedienung wie Art-Net Monitor |
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
+| **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken = neu suchen |
 | **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
 | **System** | Version, Update-Status, WLAN, Web-Freigabe. Drücken = Menü: Update suchen/installieren, Web-Freigabe, WLAN einrichten |
 
 ### Hinweise
+
+- **RDM:** Sharkie muss der einzige Sender auf der Linie sein. Weil XLR-Ein- und Ausgang
+  parallel verdrahtet sind, vorher das Pult abziehen. Während einer RDM-Abfrage stoppt
+  Sharkie jedes Senden und jede Bridge.
+- **Akku-Anzeige** oben rechts in der Kopfzeile (`+` = wird geladen bzw. extern versorgt).
+  Laut Olimex misst das Board die Akkuspannung an GPIO35 (Teiler 1:2) und die externe
+  Versorgung an GPIO39. Bei manchen Revisionen müssen dafür Lötbrücken geschlossen werden
+  (Schaltplan der eigenen Revision prüfen). Zeigt die Seite System „nicht erkannt“, ist die
+  Messung nicht verbunden. Werte in `include/pins.h` anpassen.
+- Gemessen wird nur alle 30 s: Beim ESP32 stört jeder Zugriff auf den Analog-Wandler kurz
+  den Pin GPIO36, an dem der DMX-Empfang hängt (Errata 3.11). Ein einzelner Fehler im
+  DMX-Fehlerzähler alle 30 s kann daher von der Akkumessung kommen.
 
 - **LLDP/CDP** kommt nur von Managed Switches, typischerweise alle 30 s. Wenn nie etwas ankommt,
   in `platformio.ini` die Zeile `-DLLDP_PROMISCUOUS=1` einkommentieren.
@@ -183,7 +198,10 @@ src/net/Lldp.*       LLDP/CDP mitlesen
 src/net/ArtNet.*     Art-Net senden/empfangen, ArtPoll
 src/net/Sacn.*       sACN/E1.31 senden/empfangen, Universe-Discovery
 src/net/NetUniverse.h  gemeinsame Daten für Art-Net- und sACN-Universes
-src/dmx/DmxPort.*    DMX senden/empfangen (Bibliothek esp_dmx)
+src/dmx/DmxPort.*    DMX senden/empfangen, Break/MAB messen (Bibliothek esp_dmx)
+src/dmx/Rdm.*        RDM-Controller: suchen, Identify, Startadresse
+src/net/Ping.*       Dauer-Ping
+src/sys/Power.*      Akku und externe Versorgung
 src/ui/Input.*       Drehencoder und Tasten
 src/ui/Ui.*          Bildschirmseiten
 src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
@@ -197,13 +215,13 @@ tools/               Schlüssel erzeugen, Firmware signieren
 
 ## Nächste Schritte
 
-- [ ] Ping zu Gateway/Ziel
+- [x] Ping zu Gateway/Ziel
 - [x] LLDP/CDP: Switch-Name, Port, VLAN
 - [x] Art-Net empfangen/senden, Bridge Art-Net ↔ DMX
 - [x] sACN (E1.31) empfangen/senden, Bridge
 - [x] Updates über Internet (LAN/WLAN) und lokal über Ethernet
 - [ ] Einstellungen (Universe, Ziel) dauerhaft speichern
 - [x] Firmware signieren (nur eigene Updates zulassen)
-- [ ] DMX-Timing messen (Break, MAB)
-- [ ] RDM: Geräte finden, Adresse setzen
-- [ ] Akku-Anzeige
+- [x] DMX-Timing messen (Break, MAB)
+- [x] RDM: Geräte finden, Adresse setzen
+- [x] Akku-Anzeige

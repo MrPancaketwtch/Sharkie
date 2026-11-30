@@ -1,5 +1,7 @@
 #include "DmxPort.h"
 #include <esp_dmx.h>
+#include <dmx/sniffer.h>
+#include <driver/gpio.h>
 #include "pins.h"
 #include "config.h"
 
@@ -18,6 +20,28 @@ uint32_t lastPacketMs = 0;
 uint32_t fpsWindowStart = 0;
 uint32_t fpsWindowCount = 0;
 bool sending = false;
+bool isPaused = false;
+bool snifferOn = false;
+
+// Break/MAB-Messung: GPIO-Interrupt auf demselben Pin wie der UART-Empfang.
+// Beim Senden aus, denn dann hängt der Empfänger-Ausgang des Transceivers in der Luft.
+void setSniffer(bool on) {
+    if (on == snifferOn) return;
+    snifferOn = on ? dmx_sniffer_enable(PORT, PIN_DMX_RX) : !dmx_sniffer_disable(PORT);
+}
+
+void recordTiming() {
+    if (!snifferOn) return;
+    dmx_metadata_t md;
+    if (!dmx_sniffer_get_data(PORT, &md) || md.break_len == 0) return;
+    st.breakUs = md.break_len;
+    st.mabUs = md.mab_len;
+    if (st.timingSamples == 0 || md.break_len < st.breakMin) st.breakMin = md.break_len;
+    if (md.break_len > st.breakMax) st.breakMax = md.break_len;
+    if (st.timingSamples == 0 || md.mab_len < st.mabMin) st.mabMin = md.mab_len;
+    if (md.mab_len > st.mabMax) st.mabMax = md.mab_len;
+    st.timingSamples++;
+}
 
 void countPacket() {
     st.packets++;
@@ -44,6 +68,7 @@ void updateReceive() {
             st.startCode = rxBuf[0];
             st.slots = packet.size > 0 ? packet.size - 1 : 0;
             countPacket();
+            recordTiming();
         } else {
             st.errors++;
         }
@@ -69,10 +94,13 @@ void begin() {
     dmx_driver_install(PORT, &config, personalities, 1);
     // DE/RE hängt am RTS-Pin – esp_dmx schaltet die Richtung selbst
     dmx_set_pin(PORT, PIN_DMX_TX, PIN_DMX_RX, PIN_DMX_DE);
+    gpio_install_isr_service(0);   // meist schon durch attachInterrupt() erledigt
+    setSniffer(true);
     fpsWindowStart = millis();
 }
 
 void update() {
+    if (isPaused) return;
     if (currentMode == Mode::Receive) {
         updateReceive();
     } else {
@@ -86,6 +114,7 @@ void setMode(Mode m) {
     if (sending) dmx_wait_sent(PORT, DMX_TIMEOUT_TICK);
     sending = false;
     currentMode = m;
+    setSniffer(m == Mode::Receive);
     st = Stats{};
     lastPacketMs = 0;
     fpsWindowCount = 0;
@@ -95,6 +124,22 @@ void setMode(Mode m) {
 
 Mode mode() { return currentMode; }
 const Stats& stats() { return st; }
+
+void resetTiming() {
+    st.breakMin = st.breakMax = st.mabMin = st.mabMax = 0;
+    st.timingSamples = 0;
+}
+
+void pause(bool on) {
+    if (on == isPaused) return;
+    if (on && sending) dmx_wait_sent(PORT, DMX_TIMEOUT_TICK);
+    sending = false;
+    isPaused = on;
+    setSniffer(!on && currentMode == Mode::Receive);
+}
+
+bool paused() { return isPaused; }
+int port() { return PORT; }
 
 const uint8_t* rxData() { return rxBuf; }
 const uint8_t* txData() { return txBuf; }
