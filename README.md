@@ -52,16 +52,33 @@ zu `-DST7789_DRIVER=1`.
 |---|---|
 | Drehen | Seite wechseln |
 | Drücken | Seite bedienen |
+| Lang drücken | je nach Seite (siehe unten) |
 | BUT1 | zurück / Senden stoppen |
 
-Seiten:
-- **Status:** Link, IP, DMX-Signal auf einen Blick
-- **Netzwerk:** Speed/Duplex, MAC, IP, Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator)
-- **DMX Monitor:** fps, Kanalanzahl, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern)
-- **DMX Senden:** sendet erst nach Drücken. Drehen = Kanal wählen, Drücken = Wert ändern,
-  lang drücken = alles auf 0, BUT1 = Senden stoppen
-
 Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine laufende Anlage gesendet.
+
+### Seiten
+
+| Seite | Inhalt |
+|---|---|
+| **Status** | Link, IP, Switch/Port, VLAN, DMX, Art-Net, aktive Route |
+| **Netzwerk** | Speed/Duplex, MAC, IP, Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator) |
+| **Switch (LLDP/CDP)** | Switch-Name, Port, Port-Beschreibung, VLAN, Mgmt-IP, PoE, Modell |
+| **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern) |
+| **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drücken, dann Drehen = blättern, Drücken = nächstes Universe |
+| **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
+| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Art-Net / beides. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
+| **Bridge** | Art-Net → DMX oder DMX → Art-Net. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
+
+### Hinweise
+
+- **LLDP/CDP** kommt nur von Managed Switches, typischerweise alle 30 s. Wenn nie etwas ankommt,
+  in `platformio.ini` die Zeile `-DLLDP_PROMISCUOUS=1` einkommentieren.
+- **Art-Net-Universes** zählen ab 0, angezeigt als `Nummer (Net:SubNet:Universe)`.
+  Manche Pulte zählen in ihrer Oberfläche ab 1, dann ist „Universe 1“ am Pult hier die 0.
+- Sharkie sendet Art-Net als Broadcast ins eigene Subnetz und antwortet auf ArtPoll,
+  erscheint also in der Node-Liste von Pulten.
+- **Bridge Art-Net → DMX** hält bei Signalverlust den letzten Stand („hold last look“).
 
 ## Aufbau des Codes
 
@@ -69,7 +86,10 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 include/pins.h       Pinbelegung
 include/config.h     Name, Version, Zeitwerte
 src/main.cpp         Hauptschleife
+src/Router.*         wer sendet wohin (manuell, Bridge)
 src/net/Network.*    Ethernet, Link- und DHCP-Status
+src/net/Lldp.*       LLDP/CDP mitlesen
+src/net/ArtNet.*     Art-Net senden/empfangen, ArtPoll
 src/dmx/DmxPort.*    DMX senden/empfangen (Bibliothek esp_dmx)
 src/ui/Input.*       Drehencoder und Tasten
 src/ui/Ui.*          Bildschirmseiten
@@ -78,8 +98,10 @@ src/ui/Ui.*          Bildschirmseiten
 ## Nächste Schritte
 
 - [ ] Ping zu Gateway/Ziel
-- [ ] LLDP/CDP: Switch-Name, Port, VLAN
-- [ ] Art-Net / sACN empfangen und als DMX ausgeben (Bridge)
+- [x] LLDP/CDP: Switch-Name, Port, VLAN
+- [x] Art-Net empfangen/senden, Bridge Art-Net ↔ DMX
+- [ ] sACN (E1.31)
+- [ ] Einstellungen (Universe, Ziel) dauerhaft speichern
 - [ ] DMX-Timing messen (Break, MAB)
 - [ ] RDM: Geräte finden, Adresse setzen
 - [ ] Akku-Anzeige

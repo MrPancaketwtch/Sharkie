@@ -20,4 +20,5 @@ struct NetStatus {
 namespace Network {
     void begin();
     const NetStatus& status();
+    IPAddress broadcastAddress();   // gerichteter Broadcast des eigenen Subnetzes
 }

@@ -96,9 +96,11 @@ void setMode(Mode m) {
 Mode mode() { return currentMode; }
 const Stats& stats() { return st; }
 
-uint8_t channel(uint16_t ch) {
-    if (ch < 1 || ch > 512) return 0;
-    return currentMode == Mode::Receive ? rxBuf[ch] : txBuf[ch];
+const uint8_t* rxData() { return rxBuf; }
+const uint8_t* txData() { return txBuf; }
+
+void setTx(const uint8_t* data) {
+    memcpy(txBuf + 1, data + 1, DMX_PACKET_SIZE - 1);
 }
 
 void setChannel(uint16_t ch, uint8_t value) {

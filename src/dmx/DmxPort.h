@@ -23,9 +23,11 @@ void setMode(Mode m);
 Mode mode();
 
 const Stats& stats();
-// Kanalwert lesen/setzen, Kanal 1..512
-uint8_t channel(uint16_t ch);
-void setChannel(uint16_t ch, uint8_t value);
+// Puffer: Index 0 = Start-Code, 1..512 = Kanäle
+const uint8_t* rxData();   // zuletzt empfangen
+const uint8_t* txData();   // wird gesendet
+void setChannel(uint16_t ch, uint8_t value);   // Kanal 1..512
 void setAll(uint8_t value);
+void setTx(const uint8_t* data);               // data[1..512] übernehmen
 
 }  // namespace Dmx

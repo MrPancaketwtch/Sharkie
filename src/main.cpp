@@ -3,7 +3,9 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "Router.h"
 #include "net/Network.h"
+#include "net/ArtNet.h"
 #include "dmx/DmxPort.h"
 #include "ui/Input.h"
 #include "ui/Ui.h"
@@ -16,10 +18,13 @@ void setup() {
     Input::begin();
     Dmx::begin();
     Network::begin();
+    ArtNet::begin();
 }
 
 void loop() {
     Dmx::update();
+    ArtNet::update();
+    Router::update();
     Ui::handle(Input::poll());
     Ui::update();
 }
