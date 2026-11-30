@@ -8,10 +8,10 @@
 #define PIN_ETH_MDIO    18
 #define ETH_PHY_ADDRESS 0
 
-// ---- DMX (isoliertes RS-485-Modul, ADM2587E) ----
-#define PIN_DMX_TX      4    // -> DI
-#define PIN_DMX_RX      36   // <- RO (GPIO36 ist nur Eingang)
-#define PIN_DMX_DE      13   // -> DE + RE gebrückt
+// ---- DMX (Digilent Pmod RS485, ADM2582E, isoliert) ----
+#define PIN_DMX_TX      4    // -> Pmod J2 Pin 2 (TxD)
+#define PIN_DMX_RX      36   // <- Pmod J2 Pin 3 (RxD), GPIO36 ist nur Eingang
+#define PIN_DMX_DE      13   // -> Pmod J2 Pin 1 (~RE) + Pin 4 (DE) gebrückt
 
 // ---- Display (SPI) – die Pins selbst stehen in platformio.ini ----
 // SCK 14, MOSI 2, DC 15, CS 5, RESET + LED an 3,3 V

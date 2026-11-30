@@ -8,24 +8,27 @@ Netzwerk-Link und DHCP prüfen. Ausbaustufe 1 läuft mit fertigen Modulen.
 | Teil | Hinweis |
 |---|---|
 | Olimex **ESP32-POE-ISO** | Variante **ohne** WROVER |
-| Isoliertes RS-485-Modul (ADM2587E) | 3,3 V, DE/RE herausgeführt |
-| Neutrik NC5MD-L-1 + NC5FD-L-1 | parallel verdrahtet |
+| Digilent **Pmod RS485** (ADM2582E, isoliert) | an 3,3 V, ~RE und DE gebrückt |
+| Seetronic MJ5F2C (Stecker) + MK5F2C (Buchse) | parallel verdrahtet |
 | 2,8″ SPI-TFT (ILI9341 oder ST7789) | 320×240 |
 | KY-040 Drehencoder | mit Taster |
+| Olimex LiPo-Akku | an der Akkubuchse des Boards |
 
 ### Pinbelegung
 
 | Funktion | GPIO |
 |---|---|
-| DMX TX → DI | 4 |
-| DMX RX ← RO | 36 |
-| DMX DE+RE | 13 |
+| DMX TX → Pmod J2 Pin 2 (TxD) | 4 |
+| DMX RX ← Pmod J2 Pin 3 (RxD) | 36 |
+| DMX Richtung → Pmod J2 Pin 1 (~RE) + Pin 4 (DE) | 13 |
+| Pmod J2 Pin 5 / Pin 6 | GND / 3,3 V |
 | Display SCK / MOSI / DC / CS | 14 / 2 / 15 / 5 |
 | Display RESET + LED | an 3,3 V |
 | Encoder A / B / Taster | 32 / 33 / 16 |
 | Zurück-Taste | 34 (BUT1 auf dem Board) |
 
-XLR: Pin 1 = GND **der isolierten Seite**, Pin 2 = Data− (B), Pin 3 = Data+ (A).
+Pmod-Klemmen für Halbduplex brücken: A mit Y, B mit Z (Beschriftung im Digilent-Referenzhandbuch prüfen).
+XLR: Pin 1 = GND **der isolierten Seite**, Pin 2 = Data− (B/Z), Pin 3 = Data+ (A/Y).
 120 Ω über einen Schalter zwischen A und B als Terminierung.
 
 Pins stehen in `include/pins.h`, die Display-Pins in `platformio.ini`.
