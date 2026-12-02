@@ -24,6 +24,9 @@ Netzwerk-Link und DHCP prüfen. Ausbaustufe 1 läuft mit fertigen Modulen.
 | Pmod J2 Pin 5 / Pin 6 | GND / 3,3 V |
 | Display SCK / MOSI / DC / CS | 14 / 2 / 15 / 5 |
 | Display RESET + LED | an 3,3 V |
+| Touch T_CLK / T_DIN | 14 / 2 (zusammen mit SCK / MOSI vom Display) |
+| Touch T_DO / T_CS | 39 / 0 |
+| Touch T_IRQ | nicht anschließen |
 | Encoder A / B / Taster | 32 / 33 / 16 |
 | Zurück-Taste | 34 (BUT1 auf dem Board) |
 
@@ -33,6 +36,15 @@ XLR: Pin 1 = GND **der isolierten Seite**, Pin 2 = Data− (B/Z), Pin 3 = Data+ 
 
 Pins stehen in `include/pins.h`, die Display-Pins in `platformio.ini`.
 Bitte mit dem Schaltplan der eigenen Board-Revision abgleichen.
+
+**Touch:** Das 2,8"-Modul mit Stift hat einen resistiven Touch (Chip XPT2046) mit eigenen
+Anschlüssen `T_…`. Auf dem Olimex ist kaum noch ein Pin frei, deshalb:
+- **T_DO an GPIO39.** GPIO39 war für die Netzteil-Erkennung gedacht. Die Lötbrücke dafür
+  auf dem Board (PWR_SENS o. ä.) muss **offen** bleiben. Die Kopfzeile zeigt dann kein `+`
+  beim Laden mehr, die Akkuanzeige selbst bleibt.
+- **T_CS an GPIO0.** GPIO0 ist ein Boot-Pin. Als CS-Leitung zum Touch-Chip stört er den
+  Start nicht. Er darf aber nichts anderes auf Masse ziehen.
+- Die Pins `SD_…` des Moduls (SD-Karte) bleiben frei.
 
 ## Bauen und Flashen
 
@@ -137,6 +149,19 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 | Lang drücken | je nach Seite (siehe unten) |
 | BUT1 | zurück / Senden stoppen |
 
+Mit Touch (vorher einmal **System → Touch kalibrieren**):
+
+| Geste | Wirkung |
+|---|---|
+| Wischen nach links / rechts | nächste / vorige Seite |
+| Antippen | wie Drücken. In Menüs und Listen die Zeile direkt antippen |
+| Halten | wie lang drücken |
+| Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
+| Kopfzeile antippen | zurück (wie BUT1) |
+
+Ohne Kalibrierung ist Touch aus. So entstehen keine Geistereingaben, wenn kein Touch angeschlossen ist.
+Die Kalibrierung bleibt gespeichert, auch nach Updates.
+
 Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine laufende Anlage gesendet.
 
 ### Seiten
@@ -162,10 +187,10 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 - **RDM:** Sharkie muss der einzige Sender auf der Linie sein. Weil XLR-Ein- und Ausgang
   parallel verdrahtet sind, vorher das Pult abziehen. Während einer RDM-Abfrage stoppt
   Sharkie jedes Senden und jede Bridge.
-- **Akku-Anzeige** oben rechts in der Kopfzeile (`+` = wird geladen bzw. extern versorgt).
-  Laut Olimex misst das Board die Akkuspannung an GPIO35 (Teiler 1:2) und die externe
-  Versorgung an GPIO39. Bei manchen Revisionen müssen dafür Lötbrücken geschlossen werden
-  (Schaltplan der eigenen Revision prüfen). Zeigt die Seite System „nicht erkannt“, ist die
+- **Akku-Anzeige** oben rechts in der Kopfzeile.
+  Laut Olimex misst das Board die Akkuspannung an GPIO35 (Teiler 1:2). Bei manchen
+  Revisionen muss dafür eine Lötbrücke geschlossen werden (Schaltplan der eigenen Revision
+  prüfen). Die Erkennung der externen Versorgung an GPIO39 ist aus, weil dort der Touch hängt. Zeigt die Seite System „nicht erkannt“, ist die
   Messung nicht verbunden. Werte in `include/pins.h` anpassen.
 - Gemessen wird nur alle 30 s: Beim ESP32 stört jeder Zugriff auf den Analog-Wandler kurz
   den Pin GPIO36, an dem der DMX-Empfang hängt (Errata 3.11). Ein einzelner Fehler im
@@ -203,6 +228,7 @@ src/dmx/Rdm.*        RDM-Controller: suchen, Identify, Startadresse
 src/net/Ping.*       Dauer-Ping
 src/sys/Power.*      Akku und externe Versorgung
 src/ui/Input.*       Drehencoder und Tasten
+src/ui/Touch.*       Touch: Gesten und Kalibrierung
 src/ui/Ui.*          Bildschirmseiten
 src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
 src/sys/WebUi.*      Weboberfläche: Upload, WLAN-Einrichtung, PlatformIO-OTA

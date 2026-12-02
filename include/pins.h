@@ -15,6 +15,9 @@
 
 // ---- Display (SPI) – die Pins selbst stehen in platformio.ini ----
 // SCK 14, MOSI 2, DC 15, CS 5, RESET + LED an 3,3 V
+// Touch (XPT2046, gleicher SPI-Bus): T_CLK -> 14, T_DIN -> 2,
+// T_DO -> GPIO39, T_CS -> GPIO0, T_IRQ bleibt frei.
+// GPIO0 ist ein Boot-Pin; als CS-Leitung zum Touch-Chip stört er den Start nicht.
 
 // ---- Bedienung ----
 #define PIN_ENC_A       32
@@ -28,4 +31,6 @@
 // (z. B. BAT_SENS / PWR_SENS) geschlossen werden – Schaltplan prüfen.
 #define PIN_BAT_SENSE   35
 #define BAT_DIVIDER     2.0f
-#define PIN_EXT_POWER   39   // -1 = nicht vorhanden
+// GPIO39 ist jetzt die Touch-Datenleitung (T_DO). Die Lötbrücke für die
+// Netzteil-Erkennung (PWR_SENS) auf dem Board muss deshalb OFFEN bleiben.
+#define PIN_EXT_POWER   -1   // -1 = nicht vorhanden

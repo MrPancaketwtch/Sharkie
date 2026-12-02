@@ -20,4 +20,12 @@ void clearWifi() {
     prefs.remove("wifi_ssid");
     prefs.remove("wifi_pass");
 }
+
+bool touchCalibration(int16_t* values) {
+    return prefs.getBytes("touch_cal", values, 5 * sizeof(int16_t)) == 5 * sizeof(int16_t);
+}
+
+void setTouchCalibration(const int16_t* values) {
+    prefs.putBytes("touch_cal", values, 5 * sizeof(int16_t));
+}
 }  // namespace Settings

@@ -1,4 +1,5 @@
 #include "Ui.h"
+#include "Touch.h"
 #include <TFT_eSPI.h>
 #include "config.h"
 #include "Router.h"
@@ -66,8 +67,29 @@ uint8_t rdmRow = RdmIdentify;
 bool rdmAdjust = false;
 uint16_t rdmNewAddress = 1;
 // System
-enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, SysRowCount };
+enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowTouch, SysRowCount };
 uint8_t systemRow = RowCheck;
+
+// Touch: antippbare Zeilen, werden beim Zeichnen eingetragen
+struct Hit {
+    int16_t y0, y1;
+    uint8_t* sel;
+    uint8_t index;
+};
+const uint8_t MAX_HITS = 12;
+Hit hits[MAX_HITS];
+uint8_t hitCount = 0;
+
+void hitRow(int y, int h, uint8_t& sel, uint8_t index) {
+    if (hitCount < MAX_HITS) hits[hitCount++] = {(int16_t)y, (int16_t)(y + h), &sel, index};
+}
+
+const Hit* findHit(int y) {
+    for (uint8_t i = 0; i < hitCount; i++) {
+        if (y >= hits[i].y0 && y < hits[i].y1) return &hits[i];
+    }
+    return nullptr;
+}
 
 // ---------- Hilfsfunktionen ----------
 
@@ -362,6 +384,7 @@ void drawBridge() {
     for (uint8_t r = 0; r < RowCount; r++) {
         bool sel = editing && bridgeRow == r;
         if (sel) frame.fillRect(2, y - 2, W - 4, 22, bridgeAdjust ? TFT_OLIVE : TFT_DARKGREY);
+        if (!bridgeAdjust) hitRow(y - 2, 24, bridgeRow, r);
         frame.setTextDatum(TL_DATUM);
         frame.setTextColor(TFT_LIGHTGREY);
         frame.drawString(labels[r], 8, y, 2);
@@ -414,6 +437,7 @@ void drawPing() {
         IPAddress ip = pingTargetIp(t, valid);
         bool sel = editing && pingRow == t;
         if (sel) frame.fillRect(2, y - 1, W - 4, 19, TFT_DARKGREY);
+        if (ipOctet < 0) hitRow(y - 1, 19, pingRow, t);
         bool active = ps.running && ps.target == ip && valid;
         text(8, y, names[t], active ? TFT_GREEN : TFT_LIGHTGREY);
         if (t == PingCustom && ipOctet >= 0) {
@@ -504,6 +528,7 @@ void drawRdm() {
         for (uint8_t i = first; i < count && y < H - 18; i++) {
             Rdm::Device d = Rdm::device(i);
             if (editing && i == rdmSel) frame.fillRect(2, y - 1, W - 4, 19, TFT_DARKGREY);
+            if (!busy) hitRow(y - 1, 19, rdmSel, i);
             String name = d.label[0] ? d.label : d.model[0] ? d.model : Rdm::uidText(d);
             text(6, y, d.address && d.address != 0xFFFF ? String(d.address) : String("-"), TFT_YELLOW);
             text(46, y, clip(name, 24), d.identify ? TFT_ORANGE : TFT_WHITE);
@@ -527,6 +552,7 @@ void drawRdm() {
     };
     for (uint8_t r = 0; r < RdmRowCount; r++) {
         if (rdmRow == r) frame.fillRect(2, y - 1, W - 4, 20, rdmAdjust ? TFT_OLIVE : TFT_DARKGREY);
+        if (!rdmAdjust && !busy) hitRow(y - 1, 21, rdmRow, r);
         text(8, y, labels[r], TFT_LIGHTGREY);
         text(110, y, values[r], r == 0 && d.identify ? TFT_ORANGE : TFT_WHITE);
         y += 21;
@@ -537,7 +563,7 @@ void drawRdm() {
 void drawSystem() {
     Updater::Status us = Updater::status();
     int y = HEADER_H + 6;
-    const int dy = 21;
+    const int dy = 19;
     if (WebUi::setupActive()) {
         frame.drawRect(4, y - 2, W - 8, 92, TFT_YELLOW);
         text(10, y, "WLAN-Einrichtung: mit dem Handy", TFT_YELLOW); y += 20;
@@ -570,15 +596,37 @@ void drawSystem() {
         us.state == Updater::State::Available ? "Update installieren" : "(kein Update zum Installieren)",
         WebUi::unlocked() && !WebUi::setupActive() ? "Web-Freigabe beenden" : "Web-Freigabe (10 min)",
         WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten (Hotspot)",
+        Touch::calibrated() ? "Touch neu kalibrieren" : "Touch kalibrieren",
     };
     for (uint8_t r = 0; r < SysRowCount; r++) {
         bool sel = editing && systemRow == r;
-        if (sel) frame.fillRect(2, y - 2, W - 4, 21, TFT_DARKGREY);
+        if (sel) frame.fillRect(2, y - 2, W - 4, 20, TFT_DARKGREY);
+        hitRow(y - 2, 20, systemRow, r);
         bool dim = r == RowInstall && us.state != Updater::State::Available;
         text(10, y, labels[r], dim ? TFT_DARKGREY : TFT_WHITE);
-        y += 22;
+        y += 20;
     }
-    if (!editing) text(10, H - 18, "Druecken = Menue", TFT_DARKGREY);
+}
+
+void drawCalibration() {
+    frame.fillSprite(TFT_BLACK);
+    uint8_t step = Touch::calibrationStep();
+    for (uint8_t i = 0; i < 4; i++) {
+        int16_t x, y;
+        Touch::calibrationTarget(i, x, y);
+        uint16_t c = i == step ? TFT_YELLOW : i < step ? TFT_DARKGREEN : TFT_DARKGREY;
+        frame.drawFastHLine(x - 12, y, 25, c);
+        frame.drawFastVLine(x, y - 12, 25, c);
+        if (i == step) frame.drawCircle(x, y, 8, c);
+    }
+    frame.setTextDatum(TC_DATUM);
+    frame.setTextColor(TFT_WHITE, TFT_BLACK);
+    frame.drawString("Touch kalibrieren", W / 2, 70, 4);
+    frame.drawString("Mit dem Stift genau auf die Mitte", W / 2, 110, 2);
+    frame.drawString("des gelben Kreuzes tippen (" + String(step + 1) + "/4)", W / 2, 128, 2);
+    frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    frame.drawString("BUT1 = abbrechen", W / 2, 160, 2);
+    frame.pushSprite(0, 0);
 }
 
 // Während eines Updates über jede Seite legen
@@ -599,6 +647,11 @@ bool drawUpdateOverlay() {
 }
 
 void draw() {
+    hitCount = 0;
+    if (Touch::calibrating()) {
+        drawCalibration();
+        return;
+    }
     frame.fillSprite(TFT_BLACK);
     drawHeader();
     switch (page) {
@@ -787,6 +840,9 @@ void handleEdit(Input::Event e) {
                     case RowSetup:
                         if (WebUi::setupActive()) WebUi::stopSetup(); else WebUi::startSetup();
                         break;
+                    case RowTouch:
+                        Touch::startCalibration();
+                        break;
                 }
             }
             break;
@@ -843,10 +899,16 @@ void begin() {
     if (!frame.createSprite(W, H)) {
         Serial.println("[UI] Zu wenig RAM fuer Framebuffer");
     }
+    Touch::begin(tft, W, H);
 }
 
 void handle(Input::Event e) {
     if (e == Input::Event::None) return;
+    if (Touch::calibrating()) {
+        if (e == Input::Event::Back) Touch::cancelCalibration();
+        lastDrawMs = 0;
+        return;
+    }
     if (editing) {
         handleEdit(e);
     } else if (e == Input::Event::Left || e == Input::Event::Right) {
@@ -862,7 +924,49 @@ void handle(Input::Event e) {
     lastDrawMs = 0;   // sofort neu zeichnen
 }
 
+// Touch-Gesten auf die Encoder-Ereignisse abbilden
+void handleTouch() {
+    using Input::Event;
+    bool wasCalibrating = Touch::calibrating();
+    Touch::Event t = Touch::poll(editing);
+    if (wasCalibrating) {
+        lastDrawMs = 0;   // Fortschritt sofort zeigen
+        return;
+    }
+    switch (t.gesture) {
+        case Touch::Gesture::Tap: {
+            if (t.y < HEADER_H) {          // Kopfzeile = Zurück
+                handle(Event::Back);
+                break;
+            }
+            const Hit* h = findHit(t.y);
+            if (!h) {
+                handle(Event::Click);
+            } else if (!editing) {         // erst Bearbeiten öffnen, dann Zeile wählen
+                uint8_t* sel = h->sel;
+                uint8_t index = h->index;
+                handle(Event::Click);
+                *sel = index;
+            } else {                       // Zeile wählen und ausführen
+                *h->sel = h->index;
+                handle(Event::Click);
+            }
+            break;
+        }
+        case Touch::Gesture::Hold:
+            handle(Event::LongPress);
+            break;
+        case Touch::Gesture::Step:
+        case Touch::Gesture::Swipe:
+            handle(t.dir > 0 ? Event::Right : Event::Left);
+            break;
+        default:
+            break;
+    }
+}
+
 void update() {
+    handleTouch();
     uint32_t now = millis();
     if (lastDrawMs && now - lastDrawMs < UI_REFRESH_MS) return;
     lastDrawMs = now ? now : 1;
