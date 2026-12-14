@@ -1,4 +1,5 @@
-# Baut die Firmware bei jedem Push. Bei einem Tag "v1.2.3" wird zusätzlich ein
+# Baut die Firmware bei jedem Push. Bei einem Tag "v1.2.3" (auch per "Draft a new release"
+# auf github.com angelegt) wird zusätzlich ein
 # signiertes GitHub-Release mit firmware.bin, firmware.sig, version.txt und
 # sharkie-komplett.bin (für das erste Flashen per Browser) erstellt –
 # dort holt Sharkie sich seine Updates ab.
@@ -82,5 +83,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 out/sharkie-komplett.bin \
-            --title "Sharkie $GITHUB_REF_NAME" --generate-notes
+          FILES="out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 out/sharkie-komplett.bin"
+          # Release schon auf github.com angelegt? Dann nur die Dateien anhängen.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $FILES --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $FILES --title "Sharkie $GITHUB_REF_NAME" --generate-notes
+          fi

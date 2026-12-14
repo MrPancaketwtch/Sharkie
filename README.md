@@ -148,6 +148,8 @@ WLAN wird nur für Update-Prüfungen kurz eingeschaltet. Art-Net und sACN laufen
 git tag v0.6.1
 git push origin v0.6.1
 ```
+Oder auf github.com: **Releases → Draft a new release**, bei „Choose a tag“ z. B. `v0.6.1`
+eintippen und „Create new tag“ wählen, dann **Publish release**.
 Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und hängt
 `firmware.bin`, `firmware.sig`, `version.txt` und `sharkie-komplett.bin` an das Release.
 
