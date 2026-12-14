@@ -46,6 +46,17 @@ Anschlüssen `T_…`. Auf dem Olimex ist kaum noch ein Pin frei, deshalb:
   Start nicht. Er darf aber nichts anderes auf Masse ziehen.
 - Die Pins `SD_…` des Moduls (SD-Karte) bleiben frei.
 
+## Erstes Flashen ohne Programmierumgebung (Browser)
+
+1. Im GitHub-Repo unter **Releases** die Datei `sharkie-komplett.bin` herunterladen
+2. In **Chrome oder Edge** <https://espressif.github.io/esptool-js/> öffnen
+3. Board per USB anschließen, **Connect** klicken, den Port wählen (meist „USB-SERIAL CH340“)
+4. Bei Flash Address `0x0` eintragen, die Datei wählen, **Program** klicken
+5. Danach den Reset-Knopf am Board drücken (oder USB kurz abziehen)
+
+Erkennt Windows das Board nicht, fehlt der Treiber für den USB-Chip CH340. Er ist bei
+Olimex und beim Hersteller WCH erhältlich.
+
 ## Bauen und Flashen
 
 1. [VS Code](https://code.visualstudio.com/) + Erweiterung **PlatformIO IDE** installieren
@@ -134,11 +145,11 @@ WLAN wird nur für Update-Prüfungen kurz eingeschaltet. Art-Net und sACN laufen
 
 ### Neues Release veröffentlichen
 ```
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.6.1
+git push origin v0.6.1
 ```
 Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und hängt
-`firmware.bin`, `firmware.sig` und `version.txt` an das Release.
+`firmware.bin`, `firmware.sig`, `version.txt` und `sharkie-komplett.bin` an das Release.
 
 ## Bedienung
 

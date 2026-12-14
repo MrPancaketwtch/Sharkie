@@ -1,5 +1,6 @@
 # Baut die Firmware bei jedem Push. Bei einem Tag "v1.2.3" wird zusätzlich ein
-# signiertes GitHub-Release mit firmware.bin, firmware.sig und version.txt erstellt –
+# signiertes GitHub-Release mit firmware.bin, firmware.sig, version.txt und
+# sharkie-komplett.bin (für das erste Flashen per Browser) erstellt –
 # dort holt Sharkie sich seine Updates ab.
 # Der private Signaturschlüssel liegt als Secret SHARKIE_SIGNING_KEY im Repo
 # (siehe tools/make-signing-key.sh).
@@ -56,6 +57,13 @@ jobs:
           cp .pio/build/sharkie/firmware.bin out/firmware.bin
           echo "$VERSION" > out/version.txt
           sha256sum out/firmware.bin | tee out/firmware.bin.sha256
+          # Komplettes Image für das erste Flashen per Browser (Offset 0x0)
+          python ~/.platformio/packages/tool-esptoolpy/esptool.py --chip esp32 merge_bin \
+            -o out/sharkie-komplett.bin --flash_mode dio --flash_freq 40m --flash_size 4MB \
+            0x1000 .pio/build/sharkie/bootloader.bin \
+            0x8000 .pio/build/sharkie/partitions.bin \
+            0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+            0x10000 .pio/build/sharkie/firmware.bin
 
       - name: Firmware signieren
         if: startsWith(github.ref, 'refs/tags/v')
@@ -74,5 +82,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 \
+          gh release create "$GITHUB_REF_NAME" out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 out/sharkie-komplett.bin \
             --title "Sharkie $GITHUB_REF_NAME" --generate-notes
