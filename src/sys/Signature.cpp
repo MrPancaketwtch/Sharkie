@@ -2,6 +2,7 @@
 #include <mbedtls/sha256.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/base64.h>
+#include <mbedtls/ecp.h>
 #include "signing_key.h"
 
 namespace Signature {
@@ -40,10 +41,23 @@ bool checkHash(const uint8_t hash[32], const Sig& sig, String& error) {
     mbedtls_pk_init(&pk);
     const char* pem = SHARKIE_SIGNING_PUBLIC_KEY;
     int r = mbedtls_pk_parse_public_key(&pk, (const uint8_t*)pem, strlen(pem) + 1);
-    if (r == 0) r = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, 32, sig.der, sig.derLen);
+    if (r != 0) {
+        mbedtls_pk_free(&pk);
+        char msg[48];
+        snprintf(msg, sizeof(msg), "Schluessel nicht lesbar (-0x%04X)", (unsigned)-r);
+        error = msg;
+        return false;
+    }
+    r = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, 32, sig.der, sig.derLen);
     mbedtls_pk_free(&pk);
-    if (r != 0) { error = "Signatur ungueltig"; return false; }
-    return true;
+    if (r == 0) return true;
+    Serial.printf("[SIG] Pruefung fehlgeschlagen: -0x%04X, freier RAM %u\n", (unsigned)-r, ESP.getFreeHeap());
+    char msg[48];
+    // -0x4E00: Signatur passt nicht zum Hash. Alles andere: Prüfung selbst ging schief.
+    if (r == MBEDTLS_ERR_ECP_VERIFY_FAILED) snprintf(msg, sizeof(msg), "Signatur ungueltig");
+    else snprintf(msg, sizeof(msg), "Pruefung fehlgeschlagen (-0x%04X)", (unsigned)-r);
+    error = msg;
+    return false;
 }
 }  // namespace
 

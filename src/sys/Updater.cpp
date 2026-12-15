@@ -1,7 +1,6 @@
 #include "Updater.h"
 #include <WiFi.h>
 #include <esp_http_client.h>
-#include <esp_https_ota.h>
 #include <esp_ota_ops.h>
 #include "config.h"
 #include "Settings.h"
@@ -82,39 +81,59 @@ void diagnose(esp_err_t err, int sockErrno) {
     }
 }
 
-int fetchText(const char* url, char* out, size_t outSize, bool firstLineOnly) {
-    out[0] = 0;
+// URL öffnen und Weiterleitungen folgen. Bei Status 200 steht der Client am
+// Anfang der Daten, sonst ist er schon geschlossen (Rückgabe nullptr).
+// status: HTTP-Status oder -1, wenn der Server nicht erreichbar ist.
+esp_http_client_handle_t openUrl(const char* url, int timeoutMs, int& status, int64_t& length) {
+    status = -1;
+    length = -1;
     esp_http_client_config_t cfg = httpConfig(url);
+    cfg.timeout_ms = timeoutMs;
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) { diagnose(ESP_ERR_NO_MEM, 0); return -1; }
-    int status = -1;
-    for (int hop = 0; hop < 5; hop++) {          // Weiterleitungen selbst folgen
+    if (!c) { diagnose(ESP_ERR_NO_MEM, 0); return nullptr; }
+    for (int hop = 0; hop < 5; hop++) {
         esp_err_t err = esp_http_client_open(c, 0);
         if (err != ESP_OK) {
             diagnose(err, esp_http_client_get_errno(c));
             status = -1;
             break;
         }
-        esp_http_client_fetch_headers(c);
+        length = esp_http_client_fetch_headers(c);
         status = esp_http_client_get_status_code(c);
         if (status >= 300 && status < 400) {
             esp_http_client_set_redirection(c);
             esp_http_client_close(c);
             continue;
         }
-        if (status == 200) {
-            int total = 0, n;
-            while (total < (int)outSize - 1 &&
-                   (n = esp_http_client_read(c, out + total, outSize - 1 - total)) > 0) total += n;
-            out[total] = 0;
-            if (firstLineOnly) {
-                for (char* p = out; *p; p++) if (*p == '\r' || *p == '\n' || *p == ' ') { *p = 0; break; }
-            }
-        }
+        if (status == 200) return c;
         break;
     }
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
+    return nullptr;
+}
+
+void closeUrl(esp_http_client_handle_t c) {
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+}
+
+// Kleine Textdatei laden. Liefert HTTP-Status (200, 404 ...) oder -1,
+// wenn der Server nicht erreichbar ist.
+int fetchText(const char* url, char* out, size_t outSize, bool firstLineOnly) {
+    out[0] = 0;
+    int status;
+    int64_t length;
+    esp_http_client_handle_t c = openUrl(url, 10000, status, length);
+    if (!c) return status;
+    int total = 0, n;
+    while (total < (int)outSize - 1 &&
+           (n = esp_http_client_read(c, out + total, outSize - 1 - total)) > 0) total += n;
+    out[total] = 0;
+    if (firstLineOnly) {
+        for (char* p = out; *p; p++) if (*p == '\r' || *p == '\n' || *p == ' ') { *p = 0; break; }
+    }
+    closeUrl(c);
     return status;
 }
 
@@ -195,44 +214,65 @@ void installTask(void*) {
         return;
     }
 
-    // 2. Firmware in den freien Platz schreiben
+    // 2. Firmware laden: gleichzeitig in den freien Platz schreiben und hashen
     setState(State::Installing, "lade Firmware ...", 0);
-    esp_http_client_config_t http = httpConfig(FIRMWARE_URL);
-    http.timeout_ms = 20000;
-    esp_https_ota_config_t ota = {};
-    ota.http_config = &http;
-    esp_https_ota_handle_t h = nullptr;
-    esp_err_t err = esp_https_ota_begin(&ota, &h);
-    if (err != ESP_OK) {
+    const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+    int64_t size;
+    esp_http_client_handle_t c = openUrl(FIRMWARE_URL, 20000, status, size);
+    if (!c) {
         char msg[48];
-        snprintf(msg, sizeof(msg), "Download: %s", esp_err_to_name(err));
+        if (status < 0) snprintf(msg, sizeof(msg), "%s", netError[0] ? netError : "Download fehlgeschlagen");
+        else snprintf(msg, sizeof(msg), "Download: HTTP %d", status);
         failInstall(msg);
         return;
     }
-    int size = esp_https_ota_get_image_size(h);
-    while ((err = esp_https_ota_perform(h)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
-        int read = esp_https_ota_get_image_len_read(h);
-        setState(State::Installing, "lade Firmware ...", size > 0 ? read * 100 / size : 0);
-    }
-    if (err != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
-        esp_https_ota_abort(h);
-        failInstall("Download abgebrochen");
+    esp_ota_handle_t ota = 0;
+    esp_err_t err = part ? esp_ota_begin(part, OTA_SIZE_UNKNOWN, &ota) : ESP_ERR_NOT_FOUND;
+    if (err != ESP_OK) {
+        closeUrl(c);
+        char msg[48];
+        snprintf(msg, sizeof(msg), "Flash: %s", esp_err_to_name(err));
+        failInstall(msg);
         return;
     }
+    Signature::Hasher hasher;
+    hasher.begin();
+    static uint8_t buf[4096];
+    size_t total = 0;
+    int n = 0;
+    while ((n = esp_http_client_read(c, (char*)buf, sizeof(buf))) > 0) {
+        if (esp_ota_write(ota, buf, n) != ESP_OK) { n = -2; break; }
+        hasher.update(buf, n);
+        total += n;
+        setState(State::Installing, "lade Firmware ...", size > 0 ? (int)(total * 100 / size) : 0);
+    }
+    closeUrl(c);   // Verbindung zu, bevor geprüft wird: das gibt RAM frei
+    if (n < 0 || total == 0 || (size > 0 && (int64_t)total != size)) {
+        esp_ota_abort(ota);
+        failInstall(n == -2 ? "Flash schreiben fehlgeschlagen" : "Download abgebrochen");
+        return;
+    }
+    Serial.printf("[UPD] %u Bytes geladen, freier RAM %u\n", (unsigned)total, ESP.getFreeHeap());
 
-    // 3. Signatur prüfen, BEVOR auf die neue Firmware umgeschaltet wird
+    // 3. Signatur prüfen, BEVOR auf die neue Firmware umgeschaltet wird:
+    //    erst über die geladenen Daten, dann noch einmal über den Flash-Inhalt
     setState(State::Installing, "pruefe Signatur ...", 100);
     String sigError;
-    size_t length = esp_https_ota_get_image_len_read(h);
-    if (!Signature::verifyPartition(esp_ota_get_next_update_partition(nullptr), length, sig, sigError)) {
-        esp_https_ota_abort(h);
+    bool ok = hasher.verify(sig, sigError);
+    if (ok && !Signature::verifyPartition(part, total, sig, sigError)) {
+        ok = false;
+        sigError = "Flash-Pruefung: " + sigError;
+    }
+    if (!ok) {
+        esp_ota_abort(ota);
         Serial.printf("[UPD] %s – Update verworfen\n", sigError.c_str());
         failInstall(sigError.c_str());
         return;
     }
 
     // 4. Image prüfen lassen und umschalten
-    err = esp_https_ota_finish(h);
+    err = esp_ota_end(ota);
+    if (err == ESP_OK) err = esp_ota_set_boot_partition(part);
     disconnectWifi();
     if (err != ESP_OK) {
         char msg[48];
