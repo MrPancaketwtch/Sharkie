@@ -23,6 +23,10 @@
 #define PIN_ENC_A       32
 #define PIN_ENC_B       33
 #define PIN_ENC_SW      16
+// 1, falls der Encoder nur jede zweite Rastung zählt (Typ mit 2 Flanken pro Rastung)
+#ifndef ENC_HALF_STEP
+#define ENC_HALF_STEP   0
+#endif
 #define PIN_BTN_BACK    34   // Taste BUT1 auf dem Board (hat externen Pull-up)
 
 // ---- Stromversorgung (Olimex ESP32-POE-ISO) ----

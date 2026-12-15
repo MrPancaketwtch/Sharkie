@@ -25,7 +25,9 @@ TFT_eSprite frame(&tft);   // ganzer Bildschirm im RAM -> kein Flackern
 
 const int W = 320;
 const int H = 240;
-const int HEADER_H = 24;
+const int TITLE_H = 24;            // blaue Kopfzeile
+const int TABS_H = 11;             // Leiste mit vorheriger / nächster Seite
+const int HEADER_H = TITLE_H + TABS_H;
 const uint16_t GRID_PER_PAGE = 32;
 
 enum class Page : uint8_t {
@@ -35,6 +37,11 @@ enum class Page : uint8_t {
 const char* PAGE_TITLES[] = {
     "Status", "Netzwerk", "Ping", "Switch (LLDP/CDP)", "DMX Monitor", "DMX Timing",
     "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "RDM", "Senden", "Bridge", "System"
+};
+// kurze Namen für die Leiste unter der Kopfzeile
+const char* PAGE_SHORT[] = {
+    "Status", "Netzwerk", "Ping", "Switch", "DMX Mon.", "DMX Timing",
+    "Art-Net", "sACN", "Nodes", "RDM", "Senden", "Bridge", "System"
 };
 
 Page page = Page::Status;
@@ -121,17 +128,17 @@ bool isBridge(Router::Route r) {
 }
 
 void indicator(int x, const char* label, uint16_t color) {
-    frame.fillCircle(x, HEADER_H / 2, 5, color);
+    frame.fillCircle(x, TITLE_H / 2, 5, color);
     frame.setTextDatum(MR_DATUM);
     frame.setTextColor(TFT_WHITE, TFT_NAVY);
-    frame.drawString(label, x - 8, HEADER_H / 2, 1);
+    frame.drawString(label, x - 8, TITLE_H / 2, 1);
 }
 
 void drawHeader() {
-    frame.fillRect(0, 0, W, HEADER_H, TFT_NAVY);
+    frame.fillRect(0, 0, W, TITLE_H, TFT_NAVY);
     frame.setTextColor(TFT_WHITE, TFT_NAVY);
     frame.setTextDatum(ML_DATUM);
-    frame.drawString(PAGE_TITLES[(int)page], 6, HEADER_H / 2, 2);
+    frame.drawString(PAGE_TITLES[(int)page], 6, TITLE_H / 2, 2);
 
     const NetStatus& n = Network::status();
     bool netActive = false;
@@ -148,15 +155,33 @@ void drawHeader() {
     if (Power::external()) {
         frame.setTextColor(TFT_GREEN, TFT_NAVY);
         frame.drawString(Power::batteryPresent() ? String("+") + Power::batteryPercent() + "%" : String("ext"),
-                         W - 132, HEADER_H / 2, 1);
+                         W - 132, TITLE_H / 2, 1);
     } else if (Power::batteryPresent()) {
         uint8_t pct = Power::batteryPercent();
         frame.setTextColor(pct < 15 ? TFT_RED : pct < 30 ? TFT_ORANGE : TFT_WHITE, TFT_NAVY);
-        frame.drawString(String(pct) + "%", W - 132, HEADER_H / 2, 1);
+        frame.drawString(String(pct) + "%", W - 132, TITLE_H / 2, 1);
     }
     indicator(W - 98, "ETH", n.linkUp ? TFT_GREEN : TFT_RED);
     indicator(W - 54, "NET", netActive ? TFT_GREEN : TFT_DARKGREY);
     indicator(W - 10, "DMX", dmxColor);
+
+    // Leiste: < vorige Seite   Punkte (Position)   nächste Seite >
+    const uint16_t barBg = 0x10A2;   // sehr dunkles Grau
+    const int pages = (int)Page::Count;
+    const int cur = (int)page;
+    const int midY = TITLE_H + TABS_H / 2;
+    frame.fillRect(0, TITLE_H, W, TABS_H, barBg);
+    frame.setTextColor(editing ? TFT_DARKGREY : TFT_LIGHTGREY, barBg);
+    frame.setTextDatum(ML_DATUM);
+    frame.drawString(String("< ") + PAGE_SHORT[(cur + pages - 1) % pages], 4, midY, 1);
+    frame.setTextDatum(MR_DATUM);
+    frame.drawString(String(PAGE_SHORT[(cur + 1) % pages]) + " >", W - 4, midY, 1);
+    const int dot = 6;
+    int x0 = W / 2 - (pages * dot) / 2 + dot / 2;
+    for (int i = 0; i < pages; i++) {
+        if (i == cur) frame.fillCircle(x0 + i * dot, midY, 2, TFT_WHITE);
+        else frame.drawPixel(x0 + i * dot, midY, TFT_DARKGREY);
+    }
 }
 
 // 8 x 4 Raster mit Kanalnummer, Wert und Balken. data[1..512]
@@ -935,8 +960,14 @@ void handleTouch() {
     }
     switch (t.gesture) {
         case Touch::Gesture::Tap: {
-            if (t.y < HEADER_H) {          // Kopfzeile = Zurück
+            if (t.y < TITLE_H) {           // Kopfzeile = Zurück
                 handle(Event::Back);
+                break;
+            }
+            if (t.y < HEADER_H) {          // Leiste: links = vorige, rechts = nächste Seite
+                if (!editing && (t.x < W / 3 || t.x > W * 2 / 3)) {
+                    handle(t.x < W / 3 ? Event::Left : Event::Right);
+                }
                 break;
             }
             const Hit* h = findHit(t.y);

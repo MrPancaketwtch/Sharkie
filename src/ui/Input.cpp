@@ -4,17 +4,31 @@
 namespace Input {
 namespace {
 
-volatile int16_t encSteps = 0;
+volatile int16_t encSteps = 0;   // fertige Rastungen (+ rechts, - links)
+volatile int8_t encAcc = 0;      // Flanken seit der letzten Raststellung
 volatile uint8_t encState = 0;
-int16_t encAccum = 0;
 
 // Gültige Übergänge der Quadratur (alt<<2 | neu) -> -1 / 0 / +1
 const int8_t QUAD_TABLE[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
+// Eine Rastung zählt, sobald der Encoder wieder in seiner Ruhestellung ist
+// (KY-040: beide Kontakte offen = A und B HIGH) und unterwegs mindestens zwei
+// gültige Flanken in eine Richtung kamen. Prellen oder verschluckte Flanken
+// verschieben so nie die Zählung für die nächste Rastung.
 void IRAM_ATTR onEncoder() {
     uint8_t ab = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
+    if (ab == (encState & 0x03)) return;   // keine Änderung (Prellen)
     encState = ((encState << 2) | ab) & 0x0F;
-    encSteps += QUAD_TABLE[encState];
+    encAcc += QUAD_TABLE[encState];
+    bool rest = ab == 0x03;
+#if ENC_HALF_STEP
+    rest = rest || ab == 0x00;             // Encoder mit 2 Flanken pro Rastung
+#endif
+    if (rest) {
+        if (encAcc >= 2) encSteps++;
+        else if (encAcc <= -2) encSteps--;
+        encAcc = 0;
+    }
 }
 
 struct Button {
@@ -57,19 +71,19 @@ void begin() {
     pinMode(PIN_ENC_B, INPUT_PULLUP);
     pinMode(PIN_ENC_SW, INPUT_PULLUP);
     pinMode(PIN_BTN_BACK, INPUT);   // GPIO34: kein interner Pull-up möglich
+    encState = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
     attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), onEncoder, CHANGE);
     attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), onEncoder, CHANGE);
 }
 
 Event poll() {
+    // pro Aufruf eine Rastung abholen, der Rest bleibt für die nächsten Aufrufe
+    Event turn = Event::None;
     noInterrupts();
-    int16_t steps = encSteps;
-    encSteps = 0;
+    if (encSteps > 0) { encSteps--; turn = Event::Right; }
+    else if (encSteps < 0) { encSteps++; turn = Event::Left; }
     interrupts();
-    encAccum += steps;
-    // KY-040: 4 Flanken pro Rastung
-    if (encAccum >= 4) { encAccum -= 4; return Event::Right; }
-    if (encAccum <= -4) { encAccum += 4; return Event::Left; }
+    if (turn != Event::None) return turn;
 
     uint8_t e = pollButton(encBtn);
     if (e == 1) return Event::Click;

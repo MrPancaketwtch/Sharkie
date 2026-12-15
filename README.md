@@ -157,7 +157,7 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 
 | Aktion | Wirkung |
 |---|---|
-| Drehen | Seite wechseln |
+| Drehen | Seite wechseln (die Leiste unter der Kopfzeile zeigt vorige und nächste Seite) |
 | Drücken | Seite bedienen |
 | Lang drücken | je nach Seite (siehe unten) |
 | BUT1 | zurück / Senden stoppen |
@@ -171,9 +171,13 @@ Mit Touch (vorher einmal **System → Touch kalibrieren**):
 | Halten | wie lang drücken |
 | Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
 | Kopfzeile antippen | zurück (wie BUT1) |
+| Leiste unter der Kopfzeile, links / rechts antippen | vorige / nächste Seite |
 
 Ohne Kalibrierung ist Touch aus. So entstehen keine Geistereingaben, wenn kein Touch angeschlossen ist.
 Die Kalibrierung bleibt gespeichert, auch nach Updates.
+
+Zählt der Encoder nur jede zweite Rastung, ist es ein Typ mit zwei Flanken pro Rastung:
+in `platformio.ini` bei `build_flags` die Zeile `-DENC_HALF_STEP=1` ergänzen.
 
 Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine laufende Anlage gesendet.
 
