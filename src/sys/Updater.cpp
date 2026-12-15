@@ -61,14 +61,40 @@ esp_http_client_config_t httpConfig(const char* url) {
 
 // Kleine Textdatei laden. Liefert HTTP-Status (200, 404 ...) oder -1,
 // wenn der Server nicht erreichbar ist.
+// Grund, warum die letzte Verbindung nicht zustande kam (für die Anzeige)
+char netError[48] = "";
+
+// Fehler genauer bestimmen: Name nicht auflösbar, zu wenig Speicher oder Verbindung/TLS
+void diagnose(esp_err_t err, int sockErrno) {
+    IPAddress ip;
+    uint32_t heap = ESP.getFreeHeap();
+    bool dnsOk = WiFi.hostByName("github.com", ip) == 1;
+    Serial.printf("[UPD] Verbindung fehlgeschlagen: %s, errno %d, DNS %s, freier RAM %u\n",
+                  esp_err_to_name(err), sockErrno, dnsOk ? ip.toString().c_str() : "FEHLER", heap);
+    if (!dnsOk) {
+        snprintf(netError, sizeof(netError), "DNS-Fehler: github.com unbekannt");
+    } else if (heap < 45000) {
+        snprintf(netError, sizeof(netError), "zu wenig RAM (%u KB)", heap / 1024);
+    } else if (err == ESP_ERR_HTTP_CONNECT) {
+        snprintf(netError, sizeof(netError), "GitHub nicht erreichbar (errno %d)", sockErrno);
+    } else {
+        snprintf(netError, sizeof(netError), "Fehler %s", esp_err_to_name(err));
+    }
+}
+
 int fetchText(const char* url, char* out, size_t outSize, bool firstLineOnly) {
     out[0] = 0;
     esp_http_client_config_t cfg = httpConfig(url);
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) return -1;
+    if (!c) { diagnose(ESP_ERR_NO_MEM, 0); return -1; }
     int status = -1;
     for (int hop = 0; hop < 5; hop++) {          // Weiterleitungen selbst folgen
-        if (esp_http_client_open(c, 0) != ESP_OK) { status = -1; break; }
+        esp_err_t err = esp_http_client_open(c, 0);
+        if (err != ESP_OK) {
+            diagnose(err, esp_http_client_get_errno(c));
+            status = -1;
+            break;
+        }
         esp_http_client_fetch_headers(c);
         status = esp_http_client_get_status_code(c);
         if (status >= 300 && status < 400) {
@@ -114,6 +140,7 @@ void disconnectWifi() {
 
 void checkTask(void*) {
     setState(State::Checking, "suche ...");
+    netError[0] = 0;
     char latest[16] = "";
     bool viaWifi = false;
     int status = Network::status().hasIp ? fetchVersion(latest, sizeof(latest)) : -1;
@@ -129,7 +156,8 @@ void checkTask(void*) {
     portEXIT_CRITICAL(&lock);
 
     if (status < 0) {
-        setState(State::Offline, Settings::hasWifi() ? "kein Internet (LAN + WLAN)" : "kein Internet");
+        setState(State::Offline, netError[0] ? netError
+                               : Settings::hasWifi() ? "kein Internet (LAN + WLAN)" : "kein Internet");
     } else if (status != 200 || !latest[0]) {
         setState(State::NoRelease, status == 404 ? "kein Release (Repo privat?)" : "Server-Fehler");
     } else if (parseVersion(latest) > parseVersion(SHARKIE_VERSION)) {
@@ -152,13 +180,14 @@ void failInstall(const char* msg) {
 
 void installTask(void*) {
     setState(State::Installing, "lade Signatur ...", 0);
+    netError[0] = 0;
     if (!Signature::keyConfigured()) { failInstall("kein Signaturschluessel eingebaut"); return; }
 
     // 1. Signatur holen – zuerst übers aktuelle Netz, sonst übers WLAN
     static char sigText[512];
     int status = Network::status().hasIp ? fetchText(SIGNATURE_URL, sigText, sizeof(sigText), false) : -1;
     if (status < 0 && connectWifi()) status = fetchText(SIGNATURE_URL, sigText, sizeof(sigText), false);
-    if (status < 0) { failInstall("kein Internet"); return; }
+    if (status < 0) { failInstall(netError[0] ? netError : "kein Internet"); return; }
     Signature::Sig sig;
     if (status != 200 || !Signature::parse(sigText, sig)) { failInstall("Release ohne gueltige Signatur"); return; }
     if (parseVersion(sig.version) <= parseVersion(SHARKIE_VERSION)) {
