@@ -454,7 +454,7 @@ IPAddress pingTargetIp(uint8_t t, bool& valid) {
 }
 
 void drawPing() {
-    const char* names[PingCount] = {"Gateway", "DNS", "Switch", "Internet", "Eigene IP"};
+    const char* names[PingCount] = {"Gateway", "DNS lokal", "Switch", "DNS 1.1.1.1", "Eigene IP"};
     int y = HEADER_H + 4;
     Ping::Stats ps = Ping::stats();
     for (uint8_t t = 0; t < PingCount; t++) {

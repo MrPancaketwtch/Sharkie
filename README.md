@@ -187,7 +187,7 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 |---|---|
 | **Status** | Link, IP, Switch/Port, VLAN, DMX, Art-Net, aktive Route |
 | **Netzwerk** | Speed/Duplex, MAC, IP, Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator) |
-| **Ping** | Dauer-Ping auf Gateway, DNS, Switch (aus LLDP/CDP), Internet (1.1.1.1) oder eine eigene IP. Zeigt Antwortzeit, Verlust, min/avg/max. Drücken, Ziel wählen, Drücken = Start/Stopp. Bei „Eigene IP“ Oktett für Oktett eindrehen |
+| **Ping** | Dauer-Ping auf Gateway, DNS lokal (vom DHCP), Switch (aus LLDP/CDP), DNS 1.1.1.1 (Cloudflare, prüft den Weg ins Internet) oder eine eigene IP. Zeigt Antwortzeit, Verlust, min/avg/max. Drücken, Ziel wählen, Drücken = Start/Stopp. Bei „Eigene IP“ Oktett für Oktett eindrehen |
 | **Switch (LLDP/CDP)** | Switch-Name, Port, Port-Beschreibung, VLAN, Mgmt-IP, PoE, Modell |
 | **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern) |
 | **DMX Timing** | Break- und MAB-Länge des eingehenden Signals (aktuell, min, max) mit Prüfung gegen die Norm (Break ≥ 88 µs, MAB ≥ 8 µs), fps, Fehler. Drücken = Min/Max zurücksetzen |
