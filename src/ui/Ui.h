@@ -5,6 +5,7 @@
 //  Drehen        = Seite wechseln
 //  Drücken       = Seite bedienen (Bearbeiten-Modus)
 //  BUT1 (Zurück) = Bearbeiten verlassen
+//  Lang drücken  = beim Bearbeiten: zurück wie BUT1, sonst je nach Seite
 // Touch (nach Kalibrierung):
 //  Wischen       = Seite wechseln
 //  Antippen      = wie Drücken (Zeilen in Menüs direkt antippen)

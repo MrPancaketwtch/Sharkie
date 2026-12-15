@@ -159,7 +159,7 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 |---|---|
 | Drehen | Seite wechseln (die Leiste unter der Kopfzeile zeigt vorige und nächste Seite) |
 | Drücken | Seite bedienen |
-| Lang drücken | je nach Seite (siehe unten) |
+| Lang drücken | beim Bearbeiten: **zurück** (wie BUT1). Sonst je nach Seite (siehe unten) |
 | BUT1 | zurück / Senden stoppen |
 
 Mit Touch (vorher einmal **System → Touch kalibrieren**):
@@ -194,8 +194,8 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drücken, dann Drehen = blättern, Drücken = nächstes Universe |
 | **sACN Monitor** | empfangene sACN-Universes mit Quellenname, Priorität und fps, warnt bei mehreren Quellen. Bedienung wie Art-Net Monitor |
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
-| **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken = neu suchen |
-| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, lang drücken = alles 0, BUT1 = Stopp |
+| **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken (in der Seitenansicht) = neu suchen |
+| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
 | **System** | Version, Update-Status, WLAN, Web-Freigabe. Drücken = Menü: Update suchen/installieren, Web-Freigabe, WLAN einrichten |
 

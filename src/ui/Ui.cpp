@@ -559,7 +559,8 @@ void drawRdm() {
             text(46, y, clip(name, 24), d.identify ? TFT_ORANGE : TFT_WHITE);
             y += 19;
         }
-        if (editing) text(6, H - 16, "Druecken = Details, lang = neu suchen", TFT_DARKGREY, 1);
+        text(6, H - 16, editing ? "Druecken = Details, lang = zurueck" : "Lang druecken = neu suchen",
+             TFT_DARKGREY, 1);
         return;
     }
     Rdm::Device d = Rdm::device(rdmSel);
@@ -781,7 +782,7 @@ void handleEdit(Input::Event e) {
                 Dmx::setChannel(sendChannel, v);
             }
             if (e == Input::Event::Click) sendAdjustValue = !sendAdjustValue;
-            if (e == Input::Event::LongPress) Dmx::setAll(0);
+            if (e == Input::Event::BackLong) Dmx::setAll(0);   // BUT1 lang = alles 0
             if (e == Input::Event::Back) stopManualSend();
             break;
         case Page::Bridge:
@@ -822,7 +823,6 @@ void handleEdit(Input::Event e) {
             if (Rdm::busy()) break;                    // während RDM-Vorgang nichts ändern
             if (!rdmDetail) {
                 if (dir && Rdm::count()) rdmSel = (rdmSel + Rdm::count() + dir) % Rdm::count();
-                if (e == Input::Event::LongPress) Rdm::discover();
                 if (e == Input::Event::Click && Rdm::count()) {
                     rdmDetail = true;
                     rdmRow = RdmIdentify;
@@ -929,6 +929,10 @@ void begin() {
 
 void handle(Input::Event e) {
     if (e == Input::Event::None) return;
+    // Encoder lang drücken = zurück (außer auf Seiten, die nichts zum Verlassen haben)
+    if (e == Input::Event::LongPress && (editing || Touch::calibrating())) e = Input::Event::Back;
+    // BUT1 lang = zurück, nur beim Senden zusätzlich "alles 0"
+    if (e == Input::Event::BackLong && !(editing && page == Page::Send)) e = Input::Event::Back;
     if (Touch::calibrating()) {
         if (e == Input::Event::Back) Touch::cancelCalibration();
         lastDrawMs = 0;
@@ -940,6 +944,8 @@ void handle(Input::Event e) {
         changePage(dirOf(e));
     } else if (e == Input::Event::Click) {
         handleClickOnPage();
+    } else if (e == Input::Event::LongPress && page == Page::RdmPage) {
+        if (!Rdm::busy()) Rdm::discover();
     } else if (e == Input::Event::LongPress && page == Page::Send) {
         Router::Target t = Router::target();
         Router::setTarget(t == Router::Target::Xlr ? Router::Target::Net

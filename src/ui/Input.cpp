@@ -89,7 +89,9 @@ Event poll() {
     if (e == 1) return Event::Click;
     if (e == 2) return Event::LongPress;
 
-    if (pollButton(backBtn) == 1) return Event::Back;
+    e = pollButton(backBtn);
+    if (e == 1) return Event::Back;
+    if (e == 2) return Event::BackLong;
     return Event::None;
 }
 
