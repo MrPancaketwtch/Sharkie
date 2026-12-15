@@ -1,0 +1,962 @@
+# -*- coding: utf-8 -*-
+# =============================================================================
+#  Sharkie – parametrisches Gehäuse (FreeCAD-Makro, getestet mit FreeCAD 1.1)
+# =============================================================================
+#
+#  Normalerweise brauchst du dieses Makro nicht: Öffne einfach
+#  "Sharkie_Gehaeuse.FCStd", ändere Maße in der Tabelle "Masse" und drücke
+#  Strg+R (neu berechnen).
+#
+#  Makro → Makros… → dieses Makro → Ausführen:
+#    * Ist gerade eine Sharkie-Datei aktiv, wird nichts verändert, sondern nur
+#      geprüft, ob sich Teile und Elektronik überschneiden. Danach fragt das
+#      Makro, ob es die STL-Dateien (richtig herum für den Drucker) neu in den
+#      Ordner "stl" neben der .FCStd-Datei schreiben soll.
+#    * Sonst wird eine neue Datei mit den Standardmaßen aus diesem Makro gebaut.
+#
+#  Koordinaten:
+#    X = Breite  (links → rechts, von vorne gesehen)
+#    Y = Höhe    (unten → oben; oben sitzen XLR und RJ45)
+#    Z = Dicke   (0 = Rückseite, Dicke = Front mit Display)
+#
+#  Aufbau:
+#    Gehaeuse   – Unterteil mit Rückwand und Seitenwänden (XLR, RJ45, USB,
+#                 Olimex, Akku und Pmod sitzen hier drin)
+#    Deckel     – Frontplatte mit Display-Fenster, Drehgeber und Taster
+#    Drehknopf  – Knopf für die 6-mm-Welle des KY-040
+#    Bauteile_Ansicht – grobe Platzhalter der Elektronik, nur zum Prüfen
+# =============================================================================
+
+import math
+import os
+import re
+
+import FreeCAD as App
+import Part
+
+GUI = App.GuiUp
+if GUI:
+    import FreeCADGui as Gui
+
+DOC_NAME = "Sharkie_Gehaeuse"
+SHEET = "Masse"
+
+# -----------------------------------------------------------------------------
+#  Parameter (landen in der Tabelle "Masse").  Werte mit "=" sind Formeln.
+#  ("#", Text) = Abschnittsüberschrift.  Alle Maße in mm.
+# -----------------------------------------------------------------------------
+PARAMS = [
+    ("#", "Grundmaße"),
+    ("Breite", 97, "Außenbreite (links-rechts)"),
+    ("Hoehe", "=Olimex_Y + Olimex_L + RJ45_Ueberstand + 0.2 + Wand",
+     "Außenhöhe (berechnet aus der Länge der Olimex-Platine)"),
+    ("Dicke", 46, "Gesamtdicke von der Rückwand bis zur Front"),
+    ("Wand", 2.5, "Wandstärke der Seitenwände"),
+    ("Boden", 2.5, "Stärke der Rückwand"),
+    ("Deckel_D", 2.5, "Stärke der Frontplatte"),
+    ("Eckradius", 6, "Radius der Gehäuseecken (muss größer als Wand sein)"),
+    ("Spiel", 0.3, "Spiel für Passungen (Lippe, Taschen, Löcher)"),
+    ("Innen_Z", "=Dicke - Deckel_D", "(berechnet) Trennfuge Gehäuse / Frontplatte"),
+
+    ("#", "Olimex ESP32-PoE-ISO (liegt flach an der Rückwand, Bauteilseite nach vorne, RJ45 oben)"),
+    ("Olimex_L", 98, "Platinenlänge ohne RJ45-Überstand"),
+    ("Olimex_B", 28, "Platinenbreite"),
+    ("Olimex_PCB", 1.6, "Platinendicke"),
+    ("RJ45_Ueberstand", 6, "BITTE MESSEN: so weit ragt die RJ45-Buchse über die Platinenkante"),
+    ("Olimex_X", "=Wand + 1.1", "linke Platinenkante = Seite mit EXT2 (von außen gemessen)"),
+    ("Olimex_Y", "=Wand + 1.1", "untere Platinenkante = USB-Ende (von außen gemessen)"),
+    ("Stiftleiste_hinten", 1,
+     "BITTE PRÜFEN: 1 = Stifte zeigen zur Rückseite (wie fürs Steckbrett), 0 = Stifte auf der Bauteilseite"),
+    ("Olimex_Abstand", "=Stiftleiste_hinten * 16.5 + 3.5",
+     "(berechnet) Höhe der Abstandshalter: 20 mm Platz für Dupont-Stecker oder 3,5 mm"),
+    ("Olimex_Z", "=Boden + Olimex_Abstand", "(berechnet) Unterseite der Platine"),
+    ("Olimex_Loch_Y", 25.3, "Befestigungslöcher: Abstand vom USB-Ende"),
+    ("Olimex_Loch_X1", 2.3, "Befestigungsloch 1: Abstand von der linken Kante"),
+    ("Olimex_Loch_X2", 25.6, "Befestigungsloch 2: Abstand von der linken Kante"),
+    ("Olimex_Dom_D", 5, "Durchmesser der Abstandshalter"),
+    ("Olimex_Kernloch", 1.8, "Kernloch für M2-Schrauben (selbstschneidend)"),
+    ("Olimex_Bohrtiefe", "=0.4 * Olimex_Abstand + 2.5", "(berechnet) Tiefe der Kernlöcher"),
+    ("RJ45_B", 16, "Breite der RJ45-Buchse"),
+    ("RJ45_H", 13.5, "Höhe der RJ45-Buchse über der Platine"),
+    ("RJ45_L", 21, "Länge der RJ45-Buchse (nur Ansicht)"),
+    ("RJ45_Mitte", 8.6, "Mitte der RJ45-Buchse ab der linken Platinenkante (Seite mit EXT2: 39, 36, 35 …)"),
+    ("USB_Mitte", 14, "BITTE PRÜFEN: Mitte der USB-Buchse ab der Platinenkante mit EXT2 (39, 36, 35 …)"),
+    ("USB_Hoehe", 1.7, "Mitte der USB-Buchse über der Platine"),
+    ("USB_B", 13.5, "Breite der USB-Öffnung (Stecker samt Gummi muss rein)"),
+    ("USB_H", 8.5, "Höhe der USB-Öffnung"),
+
+    ("#", "Display 2,8 Zoll ILI9341 (rote Platine 86 x 50, Stiftleiste J2 rechts)"),
+    ("Disp_B", 86, "Platinenbreite"),
+    ("Disp_H", 50, "Platinenhöhe"),
+    ("Disp_X", "=(Breite - Disp_B) / 2", "(berechnet) linke Platinenkante"),
+    ("Disp_Y", 32, "untere Platinenkante (von außen gemessen)"),
+    ("Disp_Loch_X1", 2.7, "Befestigungslöcher links: Abstand von der linken Kante"),
+    ("Disp_Loch_X2", 79.5, "Befestigungslöcher rechts: Abstand von der linken Kante"),
+    ("Disp_Loch_Y1", 2.6, "Befestigungslöcher unten: Abstand von der unteren Kante"),
+    ("Disp_Loch_Y2", 47.4, "Befestigungslöcher oben: Abstand von der unteren Kante"),
+    ("Disp_Dom_D", 4.8, "Durchmesser der Display-Dome (rechts nur 2,6 mm Platz bis zum Glas)"),
+    ("Disp_Kernloch", 2.2, "Kernloch für M2,5-Schrauben (selbstschneidend)"),
+    ("Glas_X1", 6.1, "Glas beginnt ab linker Platinenkante"),
+    ("Glas_X2", 76.9, "Glas endet ab linker Platinenkante"),
+    ("Glas_D", 4.5, "BITTE MESSEN: Glas + Touch über der Platinenoberseite"),
+    ("Glas_Tasche", 1, "Vertiefung fürs Glas in der Frontplatte (von innen)"),
+    ("Glas_Spalt", 0.3, "Luft zwischen Glas und Frontplatte (Touch nicht drücken)"),
+    ("AA_X", 10, "BITTE MESSEN: Display an, J2 rechts: linker Rand des leuchtenden Bildes ab linker Platinenkante"),
+    ("AA_B", 57.6, "Breite des Bildes (Datenblatt)"),
+    ("AA_H", 43.2, "Höhe des Bildes (Datenblatt)"),
+    ("AA_Y", "=(Disp_H - AA_H) / 2", "(berechnet) unterer Rand des Bildes"),
+    ("Fenster_Rand", 1.5, "Fenster ist je Seite so viel größer als das Bild"),
+    ("Fenster_Fase", 1.5, "Fase an der Fensterkante"),
+    ("Flex_B", 3.5, "Aussparung für das Touch-Flachkabel unten rechts am Glas: Breite"),
+    ("Flex_H", 14, "Aussparung für das Touch-Flachkabel: Höhe ab Platinenunterkante"),
+    ("Disp_Dom_H", "=Glas_D + Glas_Spalt - Glas_Tasche", "(berechnet) Höhe der Display-Dome"),
+    ("Disp_PCB_Z", "=Innen_Z + Glas_Tasche - Glas_Spalt - Glas_D",
+     "(berechnet) Lage der Display-Platinenoberseite"),
+
+    ("#", "Drehgeber KY-040"),
+    ("Enc_X", "=Disp_X + AA_X + AA_B / 2", "(berechnet) mittig unter dem Bild"),
+    ("Enc_Y", 16.5, "Höhe der Achse (von außen unten)"),
+    ("Enc_Loch", 7.5, "Loch für das M7-Gewinde"),
+    ("Enc_Wand", 1.6, "Plattenstärke am Drehgeber, damit die Mutter greift"),
+    ("Enc_Senkung", 19, "Durchmesser der Ausdünnung auf der Innenseite"),
+
+    ("#", "Zurück-Taster (optional, parallel zu BUT1: GPIO34 und GND)"),
+    ("Taster_an", 1, "1 = Loch für den Taster, 0 = kein Loch"),
+    ("Taster_D", 7.2, "Lochdurchmesser (Mini-Drucktaster für 7-mm-Bohrung)"),
+    ("Taster_X", 75, "Position links-rechts"),
+    ("Taster_Y", "=Enc_Y", "Position unten-oben"),
+
+    ("#", "XLR 5-polig, D-Größe (Seetronic MJ5F2C / MK5F2C) – oben"),
+    ("XLR1_X", 44, "linke Buchse (Stecker, DMX IN)"),
+    ("XLR2_X", 72, "rechte Buchse (Buchse, DMX OUT)"),
+    ("XLR_Z", 20, "Mitte über der Rückseite"),
+    ("XLR_D", 24.2, "Einbauloch (Norm: 24)"),
+    ("XLR_Loch", 3.2, "Schraubenlöcher M3"),
+    ("XLR_Loch_dX", 9.5, "Schraubenloch seitlich ab Mitte (Norm: 19 / 2)"),
+    ("XLR_Loch_dZ", 12, "Schraubenloch oben/unten ab Mitte (Norm: 24 / 2)"),
+    ("XLR_Tropfen", 14, "Spitze über dem Loch, damit es ohne Stützen druckt"),
+    ("XLR_Tiefe", 28, "Bautiefe hinter der Wand (nur Ansicht)"),
+
+    ("#", "Akku (liegt auf der Rückwand)"),
+    ("Akku_L", 60, "Länge"),
+    ("Akku_B", 40, "Breite"),
+    ("Akku_D", 10, "BITTE MESSEN: Dicke (bis 16 mm passt)"),
+    ("Akku_X", "=Olimex_X + Olimex_B + 2", "(berechnet) linker Anschlag"),
+    ("Akku_Y", 30, "unterer Anschlag"),
+    ("Rahmen_H", 4, "Höhe der Führungsleisten (Akku, Pmod)"),
+    ("Rahmen_D", 1.2, "Stärke der Führungsleisten"),
+
+    ("#", "Pmod RS485 (liegt auf der Rückwand, Stiftleiste links)"),
+    ("Pmod_L", 30.5, "Platinenlänge"),
+    ("Pmod_B", 20.3, "Platinenbreite"),
+    ("Pmod_X", 50, "linke Platinenkante"),
+    ("Pmod_Y", 5, "untere Platinenkante"),
+
+    ("#", "Frontplatte und Verschraubung"),
+    ("Lippe_H", 3, "Höhe der Zentrierlippe"),
+    ("Lippe_D", 1.2, "Stärke der Zentrierlippe"),
+    ("Dom_D", 7.5, "Durchmesser der Schraubdome"),
+    ("Dom_L", 9, "Länge der Schraubdome"),
+    ("Dom_Kernloch", 2.5, "Kernloch für M3-Schrauben (selbstschneidend)"),
+    ("Dom_Abstand", "=Eckradius", "Mitte der Eck-Dome ab Außenkante"),
+    ("Dom4_X", 25, "4. Dom oben (oben links sitzt die RJ45-Buchse)"),
+    ("Schraube_D", 3.4, "Durchgangsloch M3 in der Frontplatte"),
+    ("Senkkopf_D", 6.4, "Senkung für M3-Senkkopf"),
+    ("Gravur", 0.6, "Tiefe der Beschriftung"),
+
+    ("#", "Drehknopf"),
+    ("Knopf_D", 25, "Durchmesser"),
+    ("Knopf_H", 15, "Höhe"),
+    ("Knopf_Fase", 1.2, "Fase oben"),
+    ("Knopf_Welle", 6.1, "Bohrung für die 6-mm-Welle"),
+    ("Knopf_Flach", 4.6, "BITTE PRÜFEN: Maß über die Abflachung (D-Welle); bei Riffelwelle = Knopf_Welle"),
+    ("Knopf_Bohrtiefe", 13, "Tiefe der Wellenbohrung"),
+    ("Knopf_Mutter_D", 14, "Aussparung unten für Mutter und Gewinde"),
+    ("Knopf_Mutter_H", 4, "Tiefe dieser Aussparung"),
+    ("Knopf_Abstand", 3, "Abstand über der Front (nur Ansicht)"),
+]
+
+# Beschriftung: (Text, Schrifthöhe, X-Ausdruck, Y-Ausdruck)
+TEXTS = [
+    ("SHARKIE", 7.0, "{Enc_X}",
+     "({Disp_Y} + {AA_Y} + {AA_H} + {Fenster_Rand} + {Fenster_Fase} + {Hoehe} - 8.75) / 2"),
+    ("LAN", 3.5, "{Olimex_X} + {RJ45_Mitte}", "{Hoehe} - 7"),
+    ("DMX IN", 3.5, "{XLR1_X}", "{Hoehe} - 7"),
+    ("DMX OUT", 3.5, "{XLR2_X}", "{Hoehe} - 7"),
+    ("ZURÜCK", 3.0, "{Taster_X}", "{Taster_Y} - 9.5"),
+]
+FONTS = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/Library/Fonts/Arial Bold.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+]
+
+# Schraubdome (Mitte X, Mitte Y)
+DOMS = [
+    ("{Dom_Abstand}", "{Dom_Abstand}"),
+    ("{Breite} - {Dom_Abstand}", "{Dom_Abstand}"),
+    ("{Breite} - {Dom_Abstand}", "{Hoehe} - {Dom_Abstand}"),
+    ("{Dom4_X}", "{Hoehe} - {Dom_Abstand}"),
+]
+# Richtung zur nächsten Wand (die Stütze unter dem Dom wandert schräg dorthin)
+_S = 0.7071068
+DOM_RICHTUNG = [(-_S, -_S), (_S, -_S), (_S, _S), (0.0, 1.0)]
+
+COLORS = {
+    "Gehaeuse": (0.80, 0.82, 0.85),
+    "Deckel": (0.30, 0.42, 0.52),
+    "Drehknopf": (0.12, 0.12, 0.13),
+    "pcb_red": (0.78, 0.12, 0.10),
+    "pcb_blue": (0.10, 0.30, 0.75),
+    "pcb_black": (0.10, 0.10, 0.10),
+    "glass": (0.05, 0.06, 0.10),
+    "metal": (0.70, 0.70, 0.72),
+    "dark": (0.18, 0.18, 0.20),
+    "dupont": (0.95, 0.75, 0.10),
+    "battery": (0.85, 0.85, 0.80),
+    "green": (0.20, 0.55, 0.85),
+}
+
+
+# -----------------------------------------------------------------------------
+#  Hilfsfunktionen
+# -----------------------------------------------------------------------------
+ALIAS = re.compile(r"\{(\w+)\}")
+
+
+def fx(expr):
+    """'{Wand} + 1' -> 'Masse.Wand + 1' (FreeCAD-Ausdruck)."""
+    return ALIAS.sub(SHEET + r".\1", str(expr))
+
+
+def has_alias(v):
+    return isinstance(v, str) and ALIAS.search(v) is not None
+
+
+def const(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    return float(eval(str(v), {"__builtins__": {}}))
+
+
+def add(a, b):
+    return "({}) + ({})".format(a, b)
+
+
+def sub(a, b):
+    return "({}) - ({})".format(a, b)
+
+
+ROT = {
+    "z": App.Rotation(),
+    "y": App.Rotation(App.Vector(1, 0, 0), -90),   # lokale Z-Achse -> +Y
+    "x": App.Rotation(App.Vector(0, 1, 0), 90),    # lokale Z-Achse -> +X
+}
+
+
+class Builder:
+    def __init__(self, doc):
+        self.doc = doc
+        self.color = {}
+
+    def prop(self, obj, name, v):
+        if has_alias(v):
+            obj.setExpression(name, fx(v))
+        else:
+            setattr(obj, name, const(v))
+
+    def place(self, obj, x, y, z, rot=None):
+        base = App.Vector(*(0.0 if has_alias(v) else const(v) for v in (x, y, z)))
+        obj.Placement = App.Placement(base, rot or App.Rotation())
+        for comp, v in zip("xyz", (x, y, z)):
+            if has_alias(v):
+                obj.setExpression("Placement.Base." + comp, fx(v))
+
+    def box(self, name, x, y, z, dx, dy, dz, rot=None, color=None):
+        o = self.doc.addObject("Part::Box", name)
+        self.prop(o, "Length", dx)
+        self.prop(o, "Width", dy)
+        self.prop(o, "Height", dz)
+        self.place(o, x, y, z, rot)
+        if color:
+            self.color[o.Name] = color
+        return o
+
+    def cyl(self, name, x, y, z, r, h, axis="z", color=None):
+        o = self.doc.addObject("Part::Cylinder", name)
+        self.prop(o, "Radius", r)
+        self.prop(o, "Height", h)
+        self.place(o, x, y, z, ROT[axis])
+        if color:
+            self.color[o.Name] = color
+        return o
+
+    def cone(self, name, x, y, z, r1, r2, h, axis="z"):
+        o = self.doc.addObject("Part::Cone", name)
+        self.prop(o, "Radius1", r1)
+        self.prop(o, "Radius2", r2)
+        self.prop(o, "Height", h)
+        self.place(o, x, y, z, ROT[axis])
+        return o
+
+    def slant(self, name, x, y, z, r, h, dx, dy):
+        """Kreisscheibe bei z, nach unten extrudiert und dabei je mm Höhe um (dx, dy)
+        seitlich versetzt: jede Schicht steht höchstens 45° über der darunter."""
+        c = self.doc.addObject("Part::Circle", name + "_Kreis")
+        self.prop(c, "Radius", r)
+        self.place(c, x, y, z)
+        o = self.doc.addObject("Part::Extrusion", name)
+        o.Base = c
+        o.DirMode = "Custom"
+        o.Dir = App.Vector(dx, dy, -1)
+        o.Solid = True
+        k = math.sqrt(dx * dx + dy * dy + 1)
+        o.setExpression("LengthFwd", fx("({}) * {:.6f}".format(h, k)))
+        self._hide([c])
+        return o
+
+    def common(self, name, objs):
+        o = self.doc.addObject("Part::MultiCommon", name)
+        o.Shapes = list(objs)
+        o.Refine = True
+        self._hide(objs)
+        return o
+
+    def wedge(self, name, x, y, z, rot, **dims):
+        o = self.doc.addObject("Part::Wedge", name)
+        for k, v in dims.items():
+            self.prop(o, k, v)
+        self.place(o, x, y, z, rot)
+        return o
+
+    def _hide(self, objs):
+        for o in objs:
+            o.Visibility = False
+
+    def fuse(self, name, objs):
+        o = self.doc.addObject("Part::MultiFuse", name)
+        o.Shapes = list(objs)
+        o.Refine = True
+        self._hide(objs)
+        return o
+
+    def cut(self, name, base, tool):
+        o = self.doc.addObject("Part::Cut", name)
+        o.Base = base
+        o.Tool = tool
+        o.Refine = True
+        self._hide([base, tool])
+        return o
+
+    def rounded(self, name, x, y, z, dx, dy, dz, r):
+        """Quader mit gerundeten senkrechten Kanten (2 Quader + 4 Zylinder)."""
+        a = self.box(name + "_A", add(x, r), y, z, sub(dx, "2 * ({})".format(r)), dy, dz)
+        b = self.box(name + "_B", x, add(y, r), z, dx, sub(dy, "2 * ({})".format(r)), dz)
+        corners = [
+            (add(x, r), add(y, r)),
+            (sub(add(x, dx), r), add(y, r)),
+            (add(x, r), sub(add(y, dy), r)),
+            (sub(add(x, dx), r), sub(add(y, dy), r)),
+        ]
+        cs = [self.cyl("{}_R{}".format(name, i + 1), cx, cy, z, r, dz) for i, (cx, cy) in enumerate(corners)]
+        return self.fuse(name, [a, b] + cs)
+
+
+# -----------------------------------------------------------------------------
+#  Tabelle
+# -----------------------------------------------------------------------------
+def build_sheet(doc):
+    s = doc.addObject("Spreadsheet::Sheet", SHEET)
+    s.set("A1", "Parameter")
+    s.set("B1", "Wert (mm)")
+    s.set("C1", "Bedeutung")
+    s.setStyle("A1:C1", "bold")
+    row = 2
+    for alias, value, *desc in PARAMS:
+        if alias == "#":
+            row += 1
+            s.set("A{}".format(row), value)
+            s.setStyle("A{}".format(row), "bold")
+            row += 1
+            continue
+        s.set("A{}".format(row), alias)
+        s.set("B{}".format(row), str(value))
+        s.setAlias("B{}".format(row), alias)
+        s.set("C{}".format(row), desc[0])
+        row += 1
+    s.setColumnWidth("A", 170)
+    s.setColumnWidth("B", 90)
+    s.setColumnWidth("C", 560)
+    doc.recompute()
+    return s
+
+
+# -----------------------------------------------------------------------------
+#  Gehäuse (Unterteil)
+# -----------------------------------------------------------------------------
+def build_tray(b):
+    aussen = b.rounded("Aussen", 0, 0, 0, "{Breite}", "{Hoehe}", "{Innen_Z}", "{Eckradius}")
+    innen = b.rounded("Innenraum", "{Wand}", "{Wand}", "{Boden}",
+                      "{Breite} - 2 * {Wand}", "{Hoehe} - 2 * {Wand}", "{Dicke}",
+                      "{Eckradius} - {Wand}")
+    parts = [b.cut("Schale", aussen, innen)]
+
+    # Schraubdome für die Frontplatte. Darunter eine schräge Stütze, die unter 45° in die
+    # Wand läuft: so hängt beim Drucken (Rückwand unten) keine Schicht in der Luft.
+    for i, (x, y) in enumerate(DOMS, 1):
+        parts.append(b.cyl("Dom{}".format(i), x, y, "{Innen_Z} - {Dom_L}", "{Dom_D} / 2", "{Dom_L}"))
+        dx, dy = DOM_RICHTUNG[i - 1]
+        parts.append(b.slant("Dom{}_Stuetze".format(i), x, y, "{Innen_Z} - {Dom_L}",
+                             "{Dom_D} / 2", "{Dom_D} / 2 + {Dom_Abstand} + 0.5", dx, dy))
+
+    # Abstandshalter für die Olimex-Platine
+    for i, lx in enumerate(("{Olimex_Loch_X1}", "{Olimex_Loch_X2}"), 1):
+        parts.append(b.cyl("Abstandshalter{}".format(i), add("{Olimex_X}", lx),
+                           "{Olimex_Y} + {Olimex_Loch_Y}", "{Boden} - 0.01",
+                           "{Olimex_Dom_D} / 2", "{Olimex_Abstand} + 0.01"))
+
+    # Führungsleisten Akku (rechts übernimmt die Gehäusewand)
+    parts.append(b.box("Akku_Leiste_links", "{Akku_X} - {Rahmen_D}", "{Akku_Y} - {Rahmen_D}",
+                       "{Boden} - 0.01", "{Rahmen_D}", "{Akku_B} + 2 * {Spiel} + 2 * {Rahmen_D}",
+                       "{Rahmen_H}"))
+    for name, y in (("Akku_Leiste_unten", "{Akku_Y} - {Rahmen_D}"),
+                    ("Akku_Leiste_oben", "{Akku_Y} + {Akku_B} + 2 * {Spiel}")):
+        parts.append(b.box(name, "{Akku_X} - {Rahmen_D}", y, "{Boden} - 0.01",
+                           "{Breite} - {Wand} + 0.5 - {Akku_X} + {Rahmen_D}", "{Rahmen_D}",
+                           "{Rahmen_H}"))
+
+    # Führungsleisten Pmod (kurz, damit Klemme und Stiftleiste frei bleiben)
+    for name, y in (("Pmod_Leiste_unten", "{Pmod_Y} - {Rahmen_D}"),
+                    ("Pmod_Leiste_oben", "{Pmod_Y} + {Pmod_B} + 2 * {Spiel}")):
+        parts.append(b.box(name, "{Pmod_X} + 3", y, "{Boden} - 0.01", "{Pmod_L} - 11",
+                           "{Rahmen_D}", "{Rahmen_H}"))
+
+    # was über die Außenkontur ragt (Enden der Stützen), wird abgeschnitten
+    rohling = b.common("Gehaeuse_Rohling", [b.fuse("Gehaeuse_Teile", parts), aussen])
+
+    tools = []
+    # RJ45 (oben links)
+    tools.append(b.box("RJ45_Oeffnung", "{Olimex_X} + {RJ45_Mitte} - {RJ45_B} / 2 - {Spiel}",
+                       "{Hoehe} - {Wand} - 4", "{Olimex_Z} + {Olimex_PCB} - {Spiel}",
+                       "{RJ45_B} + 2 * {Spiel}", "{Wand} + 5", "{RJ45_H} + 2 * {Spiel}"))
+    # XLR (oben)
+    for n in (1, 2):
+        xc = "{{XLR{}_X}}".format(n)
+        y0 = "{Hoehe} - {Wand} - 1"
+        tools.append(b.cyl("XLR{}_Loch".format(n), xc, y0, "{XLR_Z}", "{XLR_D} / 2", "{Wand} + 2", axis="y"))
+        spitze = b.box("XLR{}_Spitze".format(n), xc, y0, "{XLR_Z}", "{XLR_D} / 2", "{Wand} + 2",
+                       "{XLR_D} / 2", rot=App.Rotation(App.Vector(0, 1, 0), -45))
+        kappe = b.box("XLR{}_Spitze_Kappe".format(n), sub(xc, "{XLR_D}"), "{Hoehe} - {Wand} - 2",
+                      "{XLR_Z} + {XLR_Tropfen}", "2 * {XLR_D}", "{Wand} + 4", "{XLR_D}")
+        tools.append(b.cut("XLR{}_Tropfen".format(n), spitze, kappe))
+        k = 0
+        for sx in ("-", "+"):
+            for sz in ("-", "+"):
+                k += 1
+                tools.append(b.cyl("XLR{}_Schraube{}".format(n, k),
+                                   "{} {} {{XLR_Loch_dX}}".format(xc, sx), y0,
+                                   "{{XLR_Z}} {} {{XLR_Loch_dZ}}".format(sz),
+                                   "{XLR_Loch} / 2", "{Wand} + 2", axis="y"))
+    # USB (unten)
+    tools.append(b.box("USB_Oeffnung", "{Olimex_X} + {USB_Mitte} - {USB_B} / 2", -1,
+                       "{Olimex_Z} + {Olimex_PCB} + {USB_Hoehe} - {USB_H} / 2",
+                       "{USB_B}", "{Wand} + 2", "{USB_H}"))
+    # Kernlöcher
+    for i, (x, y) in enumerate(DOMS, 1):
+        tools.append(b.cyl("Dom{}_Kernloch".format(i), x, y, "{Innen_Z} - {Dom_L} + 1",
+                           "{Dom_Kernloch} / 2", "{Dom_L}"))
+    for i, lx in enumerate(("{Olimex_Loch_X1}", "{Olimex_Loch_X2}"), 1):
+        tools.append(b.cyl("Abstandshalter{}_Kernloch".format(i), add("{Olimex_X}", lx),
+                           "{Olimex_Y} + {Olimex_Loch_Y}", "{Olimex_Z} - {Olimex_Bohrtiefe}",
+                           "{Olimex_Kernloch} / 2", "{Olimex_Bohrtiefe} + 1"))
+
+    werkzeug = b.fuse("Gehaeuse_Ausschnitte", tools)
+    obj = b.cut("Gehaeuse", rohling, werkzeug)
+    b.color[obj.Name] = COLORS["Gehaeuse"]
+    return obj
+
+
+# -----------------------------------------------------------------------------
+#  Frontplatte
+# -----------------------------------------------------------------------------
+def make_text_shape(text, cap_height, depth=1.0):
+    """Schriftzug als feste Form (Mitte im Ursprung, Z von 0 bis depth)."""
+    font = next((f for f in FONTS if os.path.exists(f)), None)
+    if font is None:
+        App.Console.PrintWarning("Keine Schrift gefunden, Beschriftung entfällt.\n")
+        return None
+
+    def build(txt, size):
+        try:
+            chars = Part.makeWireString(txt, font, size, 0)
+        except Exception:
+            chars = Part.makeWireString(txt, os.path.dirname(font) + "/", os.path.basename(font), size, 0)
+        solids = []
+        for wires in chars:
+            if wires:
+                face = Part.makeFace(wires, "Part::FaceMakerBullseye")
+                solids.append(face.extrude(App.Vector(0, 0, depth)))
+        return Part.makeCompound(solids)
+
+    ref = build("H", 10.0).BoundBox.YLength          # Großbuchstabenhöhe bei Größe 10
+    shape = build(text, 10.0 * cap_height / ref)
+    bb = shape.BoundBox
+    # Verschiebung in die Einzelteile legen: die Placement des Objekts setzt die Tabelle
+    v = App.Vector(-bb.Center.x, -(bb.YMin + cap_height / 2), 0)
+    moved = []
+    for solid in shape.Solids:
+        solid = solid.copy()
+        solid.translate(v)
+        moved.append(solid)
+    return Part.makeCompound(moved)
+
+
+def build_lid(b):
+    platte = b.rounded("Frontplatte", 0, 0, "{Innen_Z}", "{Breite}", "{Hoehe}", "{Deckel_D}", "{Eckradius}")
+
+    off = "{Wand} + {Spiel}"
+    lip_out = b.rounded("Lippe_Aussen", off, off, "{Innen_Z} - {Lippe_H}",
+                        "{Breite} - 2 * ({Wand} + {Spiel})", "{Hoehe} - 2 * ({Wand} + {Spiel})",
+                        "{Lippe_H} + 0.01", "{Eckradius} - {Wand} - {Spiel}")
+    off2 = "{Wand} + {Spiel} + {Lippe_D}"
+    lip_in = b.rounded("Lippe_Innen", off2, off2, "{Innen_Z} - {Lippe_H} - 1",
+                       "{Breite} - 2 * ({Wand} + {Spiel} + {Lippe_D})",
+                       "{Hoehe} - 2 * ({Wand} + {Spiel} + {Lippe_D})",
+                       "{Lippe_H} + 2", "{Eckradius} - {Wand} - {Spiel} - {Lippe_D}")
+    notches = [b.cyl("Lippe_Aussparung{}".format(i), x, y, "{Innen_Z} - {Lippe_H} - 1",
+                     "{Dom_D} / 2 + {Spiel}", "{Lippe_H} + 1") for i, (x, y) in enumerate(DOMS, 1)]
+    lippe = b.cut("Lippe", lip_out, b.fuse("Lippe_Frei", [lip_in] + notches))
+
+    # nur 3 Dome: unten rechts liegt das Flachkabel des Touchpanels direkt am Loch
+    holes = [("{Disp_Loch_X1}", "{Disp_Loch_Y1}"), ("{Disp_Loch_X1}", "{Disp_Loch_Y2}"),
+             ("{Disp_Loch_X2}", "{Disp_Loch_Y2}")]
+    parts = [platte, lippe]
+    for i, (hx, hy) in enumerate(holes, 1):
+        parts.append(b.cyl("Display_Dom{}".format(i), add("{Disp_X}", hx), add("{Disp_Y}", hy),
+                           "{Disp_PCB_Z}", "{Disp_Dom_D} / 2", "{Innen_Z} - {Disp_PCB_Z} + 0.01"))
+    rohling = b.fuse("Deckel_Rohling", parts)
+
+    tools = []
+    tools.append(b.box("Fenster", "{Disp_X} + {AA_X} - {Fenster_Rand}",
+                       "{Disp_Y} + {AA_Y} - {Fenster_Rand}", "{Innen_Z} - 1",
+                       "{AA_B} + 2 * {Fenster_Rand}", "{AA_H} + 2 * {Fenster_Rand}", "{Deckel_D} + 2"))
+    hb = "{AA_B} / 2 + {Fenster_Rand}"
+    hh = "{AA_H} / 2 + {Fenster_Rand}"
+    big = " + {Fenster_Fase} + 0.01"
+    tools.append(b.wedge("Fenster_Fase", "{Disp_X} + {AA_X} + {AA_B} / 2",
+                         "{Disp_Y} + {AA_Y} + {AA_H} / 2", "{Dicke} - {Fenster_Fase}",
+                         App.Rotation(App.Vector(1, 0, 0), 90),
+                         Xmin="-(" + hb + ")", Xmax=hb, Zmin="-(" + hh + ")", Zmax=hh,
+                         Ymin=0, Ymax="{Fenster_Fase} + 0.01",
+                         X2min="-(" + hb + big + ")", X2max=hb + big,
+                         Z2min="-(" + hh + big + ")", Z2max=hh + big))
+    tools.append(b.box("Glas_Tasche", "{Disp_X} + {Glas_X1} - {Spiel}", "{Disp_Y} - {Spiel}",
+                       "{Innen_Z} - 1", "{Glas_X2} - {Glas_X1} + 2 * {Spiel}",
+                       "{Disp_H} + 2 * {Spiel}", "{Glas_Tasche} + 1"))
+    tools.append(b.box("Flex_Tasche", "{Disp_X} + {Glas_X2}", "{Disp_Y}", "{Innen_Z} - 1",
+                       "{Flex_B}", "{Flex_H}", "{Glas_Tasche} + 1"))
+    tools.append(b.cyl("Drehgeber_Loch", "{Enc_X}", "{Enc_Y}", "{Innen_Z} - 1", "{Enc_Loch} / 2",
+                       "{Deckel_D} + 2"))
+    tools.append(b.cyl("Drehgeber_Senkung", "{Enc_X}", "{Enc_Y}", "{Innen_Z} - 1",
+                       "{Enc_Senkung} / 2", "1 + {Deckel_D} - {Enc_Wand}"))
+    tools.append(b.cyl("Taster_Loch", "{Taster_X}", "{Taster_Y}",
+                       "{Innen_Z} - 1 + (1 - {Taster_an}) * 100", "{Taster_D} / 2", "{Deckel_D} + 2"))
+    for i, (x, y) in enumerate(DOMS, 1):
+        tools.append(b.cyl("Schraube{}_Loch".format(i), x, y, "{Innen_Z} - 1", "{Schraube_D} / 2",
+                           "{Deckel_D} + 2"))
+        tools.append(b.cone("Schraube{}_Senkung".format(i), x, y,
+                            "{Dicke} - ({Senkkopf_D} - {Schraube_D}) / 2",
+                            "{Schraube_D} / 2", "{Senkkopf_D} / 2 + 0.01",
+                            "({Senkkopf_D} - {Schraube_D}) / 2 + 0.01"))
+    for i, (hx, hy) in enumerate(holes, 1):
+        tools.append(b.cyl("Display_Dom{}_Kernloch".format(i), add("{Disp_X}", hx), add("{Disp_Y}", hy),
+                           "{Disp_PCB_Z} - 0.01", "{Disp_Kernloch} / 2", "{Innen_Z} - {Disp_PCB_Z} + 1"))
+
+    # Beschriftung (feste Form, Position folgt der Tabelle)
+    for i, (text, size, x, y) in enumerate(TEXTS, 1):
+        shape = make_text_shape(text, size)
+        if shape is None:
+            break
+        o = b.doc.addObject("Part::Feature", "Text{}".format(i))
+        o.Label = "Text_" + re.sub(r"\W", "_", text)
+        o.Shape = shape
+        b.place(o, x, y, "{Dicke} - {Gravur}")
+        tools.append(o)
+
+    werkzeug = b.fuse("Deckel_Ausschnitte", tools)
+    obj = b.cut("Deckel", rohling, werkzeug)
+    b.color[obj.Name] = COLORS["Deckel"]
+    return obj
+
+
+# -----------------------------------------------------------------------------
+#  Drehknopf
+# -----------------------------------------------------------------------------
+def build_knob(b):
+    z0 = "{Dicke} + {Knopf_Abstand}"
+    body = b.cyl("Knopf_Koerper", "{Enc_X}", "{Enc_Y}", z0, "{Knopf_D} / 2", "{Knopf_H} - {Knopf_Fase}")
+    top = b.cone("Knopf_Fase", "{Enc_X}", "{Enc_Y}", add(z0, "{Knopf_H} - {Knopf_Fase}"),
+                 "{Knopf_D} / 2", "{Knopf_D} / 2 - {Knopf_Fase}", "{Knopf_Fase}")
+    rohling = b.fuse("Knopf_Rohling", [body, top])
+
+    bore = b.cyl("Knopf_Bohrung", "{Enc_X}", "{Enc_Y}", sub(z0, 1), "{Knopf_Welle} / 2",
+                 "{Knopf_Bohrtiefe} + 1")
+    flat = b.box("Knopf_Abflachung", "{Enc_X} - 5", "{Enc_Y} - {Knopf_Welle} / 2 + {Knopf_Flach}",
+                 sub(z0, 2), 10, "5 + {Knopf_Welle} / 2 - {Knopf_Flach}", "{Knopf_Bohrtiefe} + 4")
+    tools = [b.cut("Knopf_D_Bohrung", bore, flat)]
+    tools.append(b.cyl("Knopf_Mutter", "{Enc_X}", "{Enc_Y}", sub(z0, 1), "{Knopf_Mutter_D} / 2",
+                       "{Knopf_Mutter_H} + 1"))
+    n = 20
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        c, s = round(math.cos(a), 6), round(math.sin(a), 6)
+        tools.append(b.cyl("Knopf_Rille{:02d}".format(i + 1),
+                           "{{Enc_X}} + ({{Knopf_D}} / 2 + 0.2) * ({})".format(c),
+                           "{{Enc_Y}} + ({{Knopf_D}} / 2 + 0.2) * ({})".format(s),
+                           sub(z0, 1), 1.2, "{Knopf_H} + 2"))
+    obj = b.cut("Drehknopf", rohling, b.fuse("Knopf_Ausschnitte", tools))
+    b.color[obj.Name] = COLORS["Drehknopf"]
+    return obj
+
+
+# -----------------------------------------------------------------------------
+#  Platzhalter der Bauteile (nur Ansicht / Kollisionsprüfung)
+# -----------------------------------------------------------------------------
+def build_components(b):
+    C = COLORS
+    items = []
+    bx = lambda *a, **k: items.append(b.box(*a, **k))
+    cy = lambda *a, **k: items.append(b.cyl(*a, **k))
+
+    # Display
+    bx("Display_Platine", "{Disp_X}", "{Disp_Y}", "{Disp_PCB_Z} - 1.6", "{Disp_B}", "{Disp_H}", 1.6,
+       color=C["pcb_red"])
+    bx("Display_Glas", "{Disp_X} + {Glas_X1}", "{Disp_Y}", "{Disp_PCB_Z}", "{Glas_X2} - {Glas_X1}",
+       "{Disp_H}", "{Glas_D}", color=C["glass"])
+    bx("Display_Rueckseite", "{Disp_X} + 12", "{Disp_Y} + 5", "{Disp_PCB_Z} - 1.6 - 3", 60, 40, 3,
+       color=C["metal"])
+    bx("Display_Stecker_J2", "{Disp_X} + 83.9", "{Disp_Y} + 7.2", "{Disp_PCB_Z} - 1.6 - 19.5", 2.6, 35.6,
+       19.5, color=C["dupont"])
+
+    # Olimex
+    bx("Olimex_Platine", "{Olimex_X}", "{Olimex_Y}", "{Olimex_Z}", "{Olimex_B}", "{Olimex_L}",
+       "{Olimex_PCB}", color=C["pcb_red"])
+    bx("Olimex_RJ45", "{Olimex_X} + {RJ45_Mitte} - {RJ45_B} / 2",
+       "{Olimex_Y} + {Olimex_L} + {RJ45_Ueberstand} - {RJ45_L}", "{Olimex_Z} + {Olimex_PCB}",
+       "{RJ45_B}", "{RJ45_L}", "{RJ45_H}", color=C["metal"])
+    bx("Olimex_ESP32_Modul", "{Olimex_X} + 5", "{Olimex_Y} + 1", "{Olimex_Z} + {Olimex_PCB}", 18, 25.5,
+       3.2, color=C["metal"])
+    bx("Olimex_PoE_Teil", "{Olimex_X} + 1", "{Olimex_Y} + 58", "{Olimex_Z} + {Olimex_PCB}",
+       "{Olimex_B} - 2", 17, 7, color=C["dark"])
+    bx("Olimex_USB", "{Olimex_X} + {USB_Mitte} - 4.5", "{Olimex_Y} - 0.5", "{Olimex_Z} + {Olimex_PCB}",
+       9, 7, 3.3, color=C["metal"])
+    zst = "{Stiftleiste_hinten} * ({Olimex_Z} - 17) + (1 - {Stiftleiste_hinten}) * ({Olimex_Z} + {Olimex_PCB})"
+    bx("Olimex_Stecker_EXT2", "{Olimex_X} + 0.05", "{Olimex_Y} + 29.7", zst, 2.6, 25.4, 17,
+       color=C["dupont"])
+    bx("Olimex_Stecker_EXT1", "{Olimex_X} + {Olimex_B} - 2.65", "{Olimex_Y} + 29.7", zst, 2.6, 25.4, 17,
+       color=C["dupont"])
+
+    # Akku und Pmod
+    bx("Akku", "{Akku_X} + {Spiel}", "{Akku_Y} + {Spiel}", "{Boden}", "{Akku_L}", "{Akku_B}", "{Akku_D}",
+       color=C["battery"])
+    bx("Pmod_Platine", "{Pmod_X}", "{Pmod_Y} + {Spiel}", "{Boden} + 2", "{Pmod_L}", "{Pmod_B}", 1.6,
+       color=C["pcb_blue"])
+    bx("Pmod_Klemme", "{Pmod_X} + {Pmod_L} - 5", "{Pmod_Y} + {Spiel} + {Pmod_B} / 2 - 11.5",
+       "{Boden} + 3.6", 10.5, 23, 10, color=C["green"])
+    bx("Pmod_Stecker", "{Pmod_X} - 14", "{Pmod_Y} + {Spiel} + 2.5", "{Boden} + 2.2", 14, 15.2, 2.6,
+       color=C["dupont"])
+
+    # Drehgeber KY-040 (Stiftleiste nach links)
+    ez = "{Dicke} - {Enc_Wand}"
+    bx("Drehgeber_Gehaeuse", "{Enc_X} - 6.25", "{Enc_Y} - 6.75", ez + " - 6.5", 12.5, 13.5, 6.5,
+       color=C["metal"])
+    bx("Drehgeber_Platine", "{Enc_X} - 15", "{Enc_Y} - 9.5", ez + " - 8.1", 26, 19, 1.6,
+       color=C["pcb_black"])
+    bx("Drehgeber_Stecker", "{Enc_X} - 35", "{Enc_Y} - 6.35", ez + " - 6.5", 20, 12.7, 2.6,
+       color=C["dupont"])
+    cy("Drehgeber_Gewinde", "{Enc_X}", "{Enc_Y}", ez, 3.5, 5, color=C["metal"])
+    cy("Drehgeber_Welle", "{Enc_X}", "{Enc_Y}", ez + " + 5", 3, 12, color=C["metal"])
+
+    # Zurück-Taster
+    cy("Taster", "{Taster_X}", "{Taster_Y}", "{Innen_Z} - 14 + (1 - {Taster_an}) * 200", 5, 14,
+       color=C["dark"])
+
+    # XLR
+    for n in (1, 2):
+        xc = "{{XLR{}_X}}".format(n)
+        cy("XLR{}_Koerper".format(n), xc, "{Hoehe} - {Wand} - {XLR_Tiefe}", "{XLR_Z}", 11.8, "{XLR_Tiefe}",
+           axis="y", color=C["dark"])
+        bx("XLR{}_Flansch".format(n), sub(xc, 13), "{Hoehe}", "{XLR_Z} - 15.5", 26, 3.5, 31,
+           color=C["dark"])
+        cy("XLR{}_Front".format(n), xc, "{Hoehe} + 3.5", "{XLR_Z}", 11, 8, axis="y", color=C["dark"])
+
+    grp = b.doc.addObject("App::DocumentObjectGroup", "Bauteile_Ansicht")
+    for o in items:
+        grp.addObject(o)
+    return grp, items
+
+
+# -----------------------------------------------------------------------------
+#  Prüfungen, Darstellung, Export
+# -----------------------------------------------------------------------------
+def check(doc, parts, comps):
+    ok = True
+    lines = []
+    for p in parts:
+        s = p.Shape
+        try:
+            bb = s.optimalBoundingBox(False, False)   # exakt, ohne Anzeige-Netz
+        except Exception:
+            bb = s.BoundBox
+        lines.append("{:10s} gueltig={} Koerper={} Volumen={:.0f} mm3 Masse={}".format(
+            p.Name, s.isValid(), len(s.Solids), s.Volume,
+            "x".join("{:.1f}".format(v) for v in (bb.XLength, bb.YLength, bb.ZLength))))
+        if not s.isValid() or len(s.Solids) != 1:
+            ok = False
+    ignore = {("Drehgeber_Welle", "Drehknopf")}
+    shapes = [(o.Name, o.Shape) for o in list(parts) + list(comps)]
+    for i in range(len(shapes)):
+        for j in range(i + 1, len(shapes)):
+            (na, sa), (nb, sbb) = shapes[i], shapes[j]
+            if (na, nb) in ignore or (nb, na) in ignore:
+                continue
+            if na.split("_")[0] == nb.split("_")[0] and na not in ("Gehaeuse", "Deckel", "Drehknopf"):
+                continue   # Teile desselben Bauteils
+            if not sa.BoundBox.intersect(sbb.BoundBox):
+                continue
+            v = sa.common(sbb).Volume
+            if v > 0.01:
+                ok = False
+                lines.append("KOLLISION {} / {}: {:.2f} mm3".format(na, nb, v))
+    lines.append("Pruefung: " + ("OK" if ok else "FEHLER"))
+    return ok, lines
+
+
+def cam_rot(d, up=(0, 1, 0)):
+    d = App.Vector(*d)
+    d.normalize()
+    z = App.Vector(-d.x, -d.y, -d.z)
+    u = App.Vector(*up)
+    y = u - z * u.dot(z)
+    y.normalize()
+    x = y.cross(z)
+    m = App.Matrix(x.x, y.x, z.x, 0, x.y, y.y, z.y, 0, x.z, y.z, z.z, 0, 0, 0, 0, 1)
+    return App.Placement(m).Rotation
+
+
+def style(doc, b):
+    for name, col in b.color.items():
+        vo = doc.getObject(name).ViewObject
+        try:
+            vo.ShapeAppearance = (App.Material(DiffuseColor=col),)
+        except Exception:
+            vo.ShapeColor = col
+
+
+def show_only(doc, names, comps_visible):
+    for o in doc.Objects:
+        if o.Name in ("Gehaeuse", "Deckel", "Drehknopf"):
+            o.Visibility = o.Name in names
+    grp = doc.getObject("Bauteile_Ansicht")
+    for o in grp.Group:
+        o.Visibility = comps_visible
+
+
+def snapshot(doc, path, d, size=(1600, 1200)):
+    """Bild speichern. Die Kamera wird direkt gesetzt (ohne Animation, ohne fitAll),
+    sonst ist sie im Hintergrundbetrieb beim Speichern noch unterwegs."""
+    from pivy import coin
+    v = Gui.ActiveDocument.ActiveView
+    v.setCameraType("Orthographic")
+    Gui.updateGui()
+    rot = cam_rot(d)
+    look = rot.multVec(App.Vector(0, 0, -1))
+    xa = rot.multVec(App.Vector(1, 0, 0))
+    ya = rot.multVec(App.Vector(0, 1, 0))
+    pts = []
+    for o in doc.Objects:
+        vo = getattr(o, "ViewObject", None)
+        if vo is None or not vo.Visibility or not hasattr(o, "Shape") or o.Shape.isNull():
+            continue
+        bb = o.Shape.BoundBox
+        pts += [App.Vector(x, y, z) for x in (bb.XMin, bb.XMax)
+                for y in (bb.YMin, bb.YMax) for z in (bb.ZMin, bb.ZMax)]
+    us = [p.dot(xa) for p in pts]
+    vs = [p.dot(ya) for p in pts]
+    ws = [p.dot(look) for p in pts]
+    width = max(us) - min(us)
+    height = max(vs) - min(vs)
+    margin = 50.0
+    pos = (xa * ((min(us) + max(us)) / 2) + ya * ((min(vs) + max(vs)) / 2)
+           + look * (min(ws) - margin))
+    cam = v.getCameraNode()
+    q = rot.Q
+    cam.orientation.setValue(coin.SbRotation(q[0], q[1], q[2], q[3]))
+    cam.position.setValue(pos.x, pos.y, pos.z)
+    cam.nearDistance.setValue(margin / 2)
+    cam.farDistance.setValue(max(ws) - min(ws) + 1.5 * margin)
+    cam.focalDistance.setValue((max(ws) - min(ws)) / 2 + margin)
+    cam.height.setValue(max(height, width * size[1] / size[0]) * 1.1)
+    v.saveImage(path, size[0], size[1], "White")
+
+
+def export_stl(shape, path):
+    import MeshPart
+    mesh = MeshPart.meshFromShape(Shape=shape, LinearDeflection=0.02, AngularDeflection=0.2, Relative=False)
+    mesh.write(path)
+
+
+def on_bed(shape):
+    """Form so verschieben, dass sie bei X/Y/Z = 0 auf dem Druckbett liegt."""
+    try:
+        bb = shape.optimalBoundingBox(False, False)
+    except Exception:
+        bb = shape.BoundBox
+    shape.translate(App.Vector(-bb.XMin, -bb.YMin, -bb.ZMin))
+    return shape
+
+
+def export_stls(doc, folder):
+    """Die drei Druckteile als STL, schon richtig herum für den Drucker."""
+    os.makedirs(folder, exist_ok=True)
+    tray = doc.getObject("Gehaeuse").Shape.copy()
+    lid = doc.getObject("Deckel").Shape.copy()
+    knob = doc.getObject("Drehknopf").Shape.copy()
+    # Gehäuse: Rückwand liegt auf dem Druckbett
+    export_stl(on_bed(tray), os.path.join(folder, "Gehaeuse.stl"))
+    # Frontplatte: Sichtseite nach unten
+    lid.rotate(App.Vector(0, 0, 0), App.Vector(0, 1, 0), 180)
+    export_stl(on_bed(lid), os.path.join(folder, "Frontplatte.stl"))
+    # Drehknopf: Oberseite nach unten (dann braucht keine Bohrung eine Brücke)
+    knob.rotate(App.Vector(0, 0, 0), App.Vector(1, 0, 0), 180)
+    export_stl(on_bed(knob), os.path.join(folder, "Drehknopf.stl"))
+
+
+def export_all(doc, out):
+    import Import
+    export_stls(doc, os.path.join(out, "stl"))
+    Import.export([doc.getObject(n) for n in ("Gehaeuse", "Deckel", "Drehknopf")],
+                  os.path.join(out, "Sharkie_Gehaeuse.step"))
+
+
+def is_sharkie(doc):
+    return doc is not None and all(doc.getObject(n) for n in
+                                   (SHEET, "Gehaeuse", "Deckel", "Drehknopf", "Bauteile_Ansicht"))
+
+
+def run_check(doc):
+    doc.recompute()
+    parts = [doc.getObject(n) for n in ("Gehaeuse", "Deckel", "Drehknopf")]
+    comps = [o for o in doc.getObject("Bauteile_Ansicht").Group if hasattr(o, "Shape")]
+    ok, lines = check(doc, parts, comps)
+    bad = [o.Label for o in doc.Objects if "Invalid" in o.State or "Error" in o.State]
+    if bad:
+        ok = False
+        lines.append("Fehlerhafte Objekte: " + ", ".join(bad))
+    for ln in lines:
+        App.Console.PrintMessage(ln + "\n")
+    return ok, lines
+
+
+def tell(title, text):
+    if not GUI:
+        return
+    try:
+        from PySide import QtGui
+        QtGui.QMessageBox.information(Gui.getMainWindow(), title, text)
+    except Exception:
+        pass
+
+
+def ask(title, text):
+    """Ja/Nein-Frage (nur mit Oberfläche, sonst immer Nein)."""
+    if not GUI:
+        return False
+    try:
+        from PySide import QtGui
+        mb = QtGui.QMessageBox
+        yes = getattr(mb, "Yes", None) or mb.StandardButton.Yes
+        no = getattr(mb, "No", None) or mb.StandardButton.No
+        return mb.question(Gui.getMainWindow(), title, text, yes | no, no) == yes
+    except Exception:
+        return False
+
+
+def main():
+    out = os.environ.get("SHARKIE_OUT")
+    active = App.ActiveDocument
+    if not out and is_sharkie(active):
+        # Datei ist schon offen: nichts neu bauen, nur prüfen (und auf Wunsch STLs schreiben)
+        ok, lines = run_check(active)
+        text = "\n".join(lines)
+        if not active.FileName:
+            tell("Sharkie – Prüfung", text + "\n\nSpeichere die Datei, dann kann das Makro "
+                 "auch die STL-Dateien für den Drucker schreiben.")
+            return
+        folder = os.path.join(os.path.dirname(active.FileName), "stl")
+        if ask("Sharkie – Prüfung", text + "\n\nSTL-Dateien für den Drucker neu schreiben?\n"
+               "(Ordner: " + folder + ")"):
+            export_stls(active, folder)
+            tell("Sharkie", "STL-Dateien geschrieben:\n" + folder)
+        return
+    doc = App.newDocument(DOC_NAME)       # bei gleichem Namen hängt FreeCAD eine Nummer an
+    b = Builder(doc)
+    build_sheet(doc)
+    tray = build_tray(b)
+    lid = build_lid(b)
+    knob = build_knob(b)
+    grp, comps = build_components(b)
+    doc.recompute()
+
+    bad = [o.Name for o in doc.Objects if "Invalid" in o.State or "Error" in o.State]
+    ok, lines = check(doc, [tray, lid, knob], comps)
+    if bad:
+        ok = False
+        lines.append("Fehlerhafte Objekte: " + ", ".join(bad))
+    for ln in lines:
+        App.Console.PrintMessage(ln + "\n")
+
+    if GUI:
+        style(doc, b)
+        try:
+            Gui.ActiveDocument.ActiveView.viewIsometric()
+            Gui.ActiveDocument.ActiveView.fitAll()
+        except Exception:
+            pass
+        if not out:
+            tell("Sharkie – fertig", "Gehäuse neu aufgebaut.\n\n" + "\n".join(lines))
+
+    if out:
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "pruefung.txt"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        if GUI:
+            img = os.path.join(out, "bilder")
+            os.makedirs(img, exist_ok=True)
+            show_only(doc, ("Gehaeuse",), True)
+            snapshot(doc, os.path.join(img, "innen.png"), (-0.35, -0.45, -1.0))
+            show_only(doc, ("Gehaeuse",), True)
+            snapshot(doc, os.path.join(img, "oben.png"), (-0.25, -1.0, -0.55))
+            show_only(doc, ("Deckel",), False)
+            snapshot(doc, os.path.join(img, "frontplatte_innen.png"), (-0.3, -0.35, 1.0))
+            # Explosionsansicht
+            lid.Placement = App.Placement(App.Vector(0, 0, 45), App.Rotation())
+            knob.Placement = App.Placement(App.Vector(0, 0, 75), App.Rotation())
+            show_only(doc, ("Gehaeuse", "Deckel", "Drehknopf"), True)
+            snapshot(doc, os.path.join(img, "explosion.png"), (-0.55, -0.6, -1.0))
+            lid.Placement = App.Placement()
+            knob.Placement = App.Placement()
+            doc.recompute()
+            show_only(doc, ("Gehaeuse", "Deckel", "Drehknopf"), True)
+            snapshot(doc, os.path.join(img, "aussen.png"), (-0.5, -0.45, -1.0))
+            snapshot(doc, os.path.join(img, "front.png"), (0, 0, -1.0))
+        export_all(doc, out)
+        doc.saveAs(os.path.join(out, DOC_NAME + ".FCStd"))
+        App.Console.PrintMessage("FERTIG ok={}\n".format(ok))
+        os._exit(0 if ok else 1)
+
+
+main()
