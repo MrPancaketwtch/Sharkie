@@ -3,7 +3,7 @@
 #define SHARKIE_NAME    "Sharkie"
 // Die Version setzt beim Release die GitHub Action aus dem Git-Tag (v0.4.0 -> "0.4.0")
 #ifndef SHARKIE_VERSION
-#define SHARKIE_VERSION "0.6.3"
+#define SHARKIE_VERSION "0.6.4"
 #endif
 #define SHARKIE_HOSTNAME "sharkie"
 

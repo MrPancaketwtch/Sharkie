@@ -2,6 +2,11 @@
 #include <WiFi.h>
 #include <esp_http_client.h>
 #include <esp_ota_ops.h>
+#include <esp_netif.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/netif.h>
+#include <lwip/dns.h>
+#include <lwip/tcpip.h>
 #include "config.h"
 #include "Settings.h"
 #include "Signature.h"
@@ -62,6 +67,7 @@ esp_http_client_config_t httpConfig(const char* url) {
 // wenn der Server nicht erreichbar ist.
 // Grund, warum die letzte Verbindung nicht zustande kam (für die Anzeige)
 char netError[48] = "";
+bool routeSwitched = false;   // true, solange die Route aufs WLAN umgestellt ist
 
 // Fehler genauer bestimmen: Name nicht auflösbar, zu wenig Speicher oder Verbindung/TLS
 void diagnose(esp_err_t err, int sockErrno) {
@@ -70,14 +76,15 @@ void diagnose(esp_err_t err, int sockErrno) {
     bool dnsOk = WiFi.hostByName("github.com", ip) == 1;
     Serial.printf("[UPD] Verbindung fehlgeschlagen: %s, errno %d, DNS %s, freier RAM %u\n",
                   esp_err_to_name(err), sockErrno, dnsOk ? ip.toString().c_str() : "FEHLER", heap);
+    const char* via = routeSwitched ? "WLAN: " : "";
     if (!dnsOk) {
-        snprintf(netError, sizeof(netError), "DNS-Fehler: github.com unbekannt");
+        snprintf(netError, sizeof(netError), "%sDNS-Fehler github.com", via);
     } else if (heap < 45000) {
-        snprintf(netError, sizeof(netError), "zu wenig RAM (%u KB)", heap / 1024);
+        snprintf(netError, sizeof(netError), "%szu wenig RAM (%u KB)", via, heap / 1024);
     } else if (err == ESP_ERR_HTTP_CONNECT) {
-        snprintf(netError, sizeof(netError), "GitHub nicht erreichbar (errno %d)", sockErrno);
+        snprintf(netError, sizeof(netError), "%sGitHub nicht erreichbar (%d)", via, sockErrno);
     } else {
-        snprintf(netError, sizeof(netError), "Fehler %s", esp_err_to_name(err));
+        snprintf(netError, sizeof(netError), "%sFehler %s", via, esp_err_to_name(err));
     }
 }
 
@@ -139,18 +146,72 @@ int fetchText(const char* url, char* out, size_t outSize, bool firstLineOnly) {
 
 int fetchVersion(char* out, size_t outSize) { return fetchText(VERSION_URL, out, outSize, true); }
 
+// ---- Weg ins Internet über WLAN erzwingen ----
+// Ist das Netzwerkkabel gesteckt, bleibt sonst oft Ethernet die Standardroute
+// (und dessen DNS-Server). Dann gehen die WLAN-Versuche ins Kabelnetz statt ins WLAN.
+struct netif* savedDefault = nullptr;
+ip_addr_t savedDns[3];
+
+void setDefaultCb(void* n) { netif_set_default((struct netif*)n); }
+
+void setDns(uint8_t i, const IPAddress& a) {
+    ip_addr_t d;
+    IP_ADDR4(&d, a[0], a[1], a[2], a[3]);
+    dns_setserver(i, &d);
+}
+
+void useWifiRoute() {
+    esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    struct netif* n = sta ? (struct netif*)esp_netif_get_netif_impl(sta) : nullptr;
+    if (!n) return;
+    if (!routeSwitched) {
+        savedDefault = netif_default;
+        for (uint8_t i = 0; i < 3; i++) savedDns[i] = *dns_getserver(i);
+        routeSwitched = true;
+    }
+    tcpip_callback(setDefaultCb, n);
+    // DNS-Server sind global: der Router im WLAN zuerst, dann der WLAN-DNS
+    // (falls er nicht der vom Kabel ist), zuletzt 1.1.1.1 als Reserve
+    IPAddress gw = WiFi.gatewayIP();
+    IPAddress wdns = WiFi.dnsIP();
+    IPAddress ethDns = Network::status().dns;
+    setDns(0, gw);
+    setDns(1, ((uint32_t)wdns != 0 && wdns != ethDns && wdns != gw) ? wdns : IPAddress(1, 1, 1, 1));
+    setDns(2, IPAddress(1, 1, 1, 1));
+    delay(50);                  // tcpip-Task hat die Route übernommen
+    Serial.printf("[UPD] Route ueber WLAN: IP %s, Gateway %s\n",
+                  WiFi.localIP().toString().c_str(), gw.toString().c_str());
+}
+
+void restoreRoute() {
+    if (!routeSwitched) return;
+    if (savedDefault) tcpip_callback(setDefaultCb, savedDefault);
+    for (uint8_t i = 0; i < 3; i++) dns_setserver(i, &savedDns[i]);
+    routeSwitched = false;
+    delay(50);
+}
+
 bool connectWifi() {
     if (!Settings::hasWifi()) return false;
-    if (WiFi.status() == WL_CONNECTED) return true;
-    WiFi.mode(WebUi::setupActive() ? WIFI_AP_STA : WIFI_STA);
-    WiFi.begin(Settings::wifiSsid().c_str(), Settings::wifiPassword().c_str());
-    wifiStartedByUs = true;
-    uint32_t start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) delay(200);
-    return WiFi.status() == WL_CONNECTED;
+    if (WiFi.status() != WL_CONNECTED) {
+        WiFi.mode(WebUi::setupActive() ? WIFI_AP_STA : WIFI_STA);
+        WiFi.begin(Settings::wifiSsid().c_str(), Settings::wifiPassword().c_str());
+        wifiStartedByUs = true;
+        uint32_t start = millis();
+        while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) delay(200);
+        if (WiFi.status() != WL_CONNECTED) {
+            snprintf(netError, sizeof(netError), "WLAN: keine Verbindung zu %s",
+                     Settings::wifiSsid().substring(0, 20).c_str());
+            return false;
+        }
+    }
+    useWifiRoute();
+    netError[0] = 0;   // Fehler vom Kabel-Versuch nicht mehr anzeigen
+    return true;
 }
 
 void disconnectWifi() {
+    restoreRoute();
     if (!wifiStartedByUs) return;
     WiFi.disconnect(true);
     WiFi.mode(WebUi::setupActive() ? WIFI_AP : WIFI_OFF);
