@@ -26,8 +26,8 @@ TFT_eSprite frame(&tft);   // ganzer Bildschirm im RAM -> kein Flackern
 const int W = 320;
 const int H = 240;
 const int TITLE_H = 24;            // blaue Kopfzeile
-const int TABS_H = 11;             // Leiste mit vorheriger / nächster Seite
-const int HEADER_H = TITLE_H + TABS_H;
+const int HEADER_H = TITLE_H;
+const int MENU_ROW_H = 24;         // Zeilenhöhe im Hauptmenü
 const uint16_t GRID_PER_PAGE = 32;
 
 enum class Page : uint8_t {
@@ -38,14 +38,12 @@ const char* PAGE_TITLES[] = {
     "Status", "Netzwerk", "Ping", "Switch (LLDP/CDP)", "DMX Monitor", "DMX Timing",
     "Art-Net Monitor", "sACN Monitor", "Art-Net Nodes", "RDM", "Senden", "Bridge", "System"
 };
-// kurze Namen für die Leiste unter der Kopfzeile
-const char* PAGE_SHORT[] = {
-    "Status", "Netzwerk", "Ping", "Switch", "DMX Mon.", "DMX Timing",
-    "Art-Net", "sACN", "Nodes", "RDM", "Senden", "Bridge", "System"
-};
 
 Page page = Page::Status;
 bool editing = false;
+bool inMenu = true;      // Hauptmenü: Seiten untereinander, Öffnen per Klick
+uint8_t menuSel = 0;     // markierter Menüpunkt
+uint8_t menuTop = 0;     // erster sichtbarer Menüpunkt (Scrollen)
 uint32_t lastDrawMs = 0;
 
 // DMX Monitor
@@ -138,7 +136,7 @@ void drawHeader() {
     frame.fillRect(0, 0, W, TITLE_H, TFT_NAVY);
     frame.setTextColor(TFT_WHITE, TFT_NAVY);
     frame.setTextDatum(ML_DATUM);
-    frame.drawString(PAGE_TITLES[(int)page], 6, TITLE_H / 2, 2);
+    frame.drawString(inMenu ? String(SHARKIE_NAME) : String("< ") + PAGE_TITLES[(int)page], 6, TITLE_H / 2, 2);
 
     const NetStatus& n = Network::status();
     bool netActive = false;
@@ -164,24 +162,34 @@ void drawHeader() {
     indicator(W - 98, "ETH", n.linkUp ? TFT_GREEN : TFT_RED);
     indicator(W - 54, "NET", netActive ? TFT_GREEN : TFT_DARKGREY);
     indicator(W - 10, "DMX", dmxColor);
+}
 
-    // Leiste: < vorige Seite   Punkte (Position)   nächste Seite >
-    const uint16_t barBg = 0x10A2;   // sehr dunkles Grau
-    const int pages = (int)Page::Count;
-    const int cur = (int)page;
-    const int midY = TITLE_H + TABS_H / 2;
-    frame.fillRect(0, TITLE_H, W, TABS_H, barBg);
-    frame.setTextColor(editing ? TFT_DARKGREY : TFT_LIGHTGREY, barBg);
-    frame.setTextDatum(ML_DATUM);
-    frame.drawString(String("< ") + PAGE_SHORT[(cur + pages - 1) % pages], 4, midY, 1);
-    frame.setTextDatum(MR_DATUM);
-    frame.drawString(String(PAGE_SHORT[(cur + 1) % pages]) + " >", W - 4, midY, 1);
-    const int dot = 6;
-    int x0 = W / 2 - (pages * dot) / 2 + dot / 2;
-    for (int i = 0; i < pages; i++) {
-        if (i == cur) frame.fillCircle(x0 + i * dot, midY, 2, TFT_WHITE);
-        else frame.drawPixel(x0 + i * dot, midY, TFT_DARKGREY);
+// Hauptmenü: alle Seiten untereinander, System ganz unten
+void drawMenu() {
+    const int n = (int)Page::Count;
+    const int visible = (H - HEADER_H) / MENU_ROW_H;
+    if (menuSel < menuTop) menuTop = menuSel;
+    if (menuSel >= menuTop + visible) menuTop = menuSel - visible + 1;
+    for (int i = 0; i < visible && menuTop + i < n; i++) {
+        uint8_t idx = menuTop + i;
+        int y = HEADER_H + i * MENU_ROW_H;
+        bool sel = idx == menuSel;
+        if (sel) frame.fillRect(0, y, W - 8, MENU_ROW_H, TFT_DARKGREY);
+        else if (i > 0) frame.drawFastHLine(8, y, W - 24, 0x2104);
+        frame.setTextDatum(ML_DATUM);
+        frame.setTextColor(TFT_WHITE, sel ? TFT_DARKGREY : TFT_BLACK);
+        frame.drawString(PAGE_TITLES[idx], 12, y + MENU_ROW_H / 2, 2);
+        frame.setTextDatum(MR_DATUM);
+        frame.setTextColor(sel ? TFT_WHITE : TFT_DARKGREY, sel ? TFT_DARKGREY : TFT_BLACK);
+        frame.drawString(">", W - 16, y + MENU_ROW_H / 2, 2);
+        hitRow(y, MENU_ROW_H, menuSel, idx);
     }
+    // Bildlaufleiste rechts
+    int trackH = H - HEADER_H;
+    int barH = trackH * visible / n;
+    int barY = HEADER_H + (trackH - barH) * menuTop / (n - visible > 0 ? n - visible : 1);
+    frame.fillRect(W - 4, HEADER_H, 3, trackH, 0x2104);
+    frame.fillRect(W - 4, barY, 3, barH, TFT_LIGHTGREY);
 }
 
 // 8 x 4 Raster mit Kanalnummer, Wert und Balken. data[1..512]
@@ -680,6 +688,12 @@ void draw() {
     }
     frame.fillSprite(TFT_BLACK);
     drawHeader();
+    if (inMenu) {
+        drawMenu();
+        drawUpdateOverlay();
+        frame.pushSprite(0, 0);
+        return;
+    }
     switch (page) {
         case Page::Status:     drawStatus(); break;
         case Page::Network:    drawNetwork(); break;
@@ -702,9 +716,16 @@ void draw() {
 
 // ---------- Bedienung ----------
 
-void changePage(int dir) {
+void moveMenu(int dir) {
     int n = (int)Page::Count;
-    page = (Page)(((int)page + dir + n) % n);
+    int next = (int)menuSel + dir;
+    if (next >= 0 && next < n) menuSel = next;
+}
+
+void openMenu() {
+    inMenu = true;
+    editing = false;
+    menuSel = (uint8_t)page;
 }
 
 void scrollGrid(uint16_t& first, int dir) {
@@ -938,10 +959,18 @@ void handle(Input::Event e) {
         lastDrawMs = 0;
         return;
     }
-    if (editing) {
+    if (inMenu) {
+        if (e == Input::Event::Left || e == Input::Event::Right) moveMenu(dirOf(e));
+        else if (e == Input::Event::Click) {
+            page = (Page)menuSel;
+            inMenu = false;
+        }
+    } else if (editing) {
         handleEdit(e);
+    } else if (e == Input::Event::Back) {
+        openMenu();
     } else if (e == Input::Event::Left || e == Input::Event::Right) {
-        changePage(dirOf(e));
+        // Seite wird nur übers Menü gewechselt
     } else if (e == Input::Event::Click) {
         handleClickOnPage();
     } else if (e == Input::Event::LongPress && page == Page::RdmPage) {
@@ -951,6 +980,8 @@ void handle(Input::Event e) {
         Router::setTarget(t == Router::Target::Xlr ? Router::Target::Net
                         : t == Router::Target::Net ? Router::Target::Both
                                                    : Router::Target::Xlr);
+    } else if (e == Input::Event::LongPress) {
+        openMenu();                    // sonst: lang drücken = zurück ins Menü
     }
     lastDrawMs = 0;   // sofort neu zeichnen
 }
@@ -959,7 +990,7 @@ void handle(Input::Event e) {
 void handleTouch() {
     using Input::Event;
     bool wasCalibrating = Touch::calibrating();
-    Touch::Event t = Touch::poll(editing);
+    Touch::Event t = Touch::poll(editing || inMenu);
     if (wasCalibrating) {
         lastDrawMs = 0;   // Fortschritt sofort zeigen
         return;
@@ -970,14 +1001,13 @@ void handleTouch() {
                 handle(Event::Back);
                 break;
             }
-            if (t.y < HEADER_H) {          // Leiste: links = vorige, rechts = nächste Seite
-                if (!editing && (t.x < W / 3 || t.x > W * 2 / 3)) {
-                    handle(t.x < W / 3 ? Event::Left : Event::Right);
-                }
-                break;
-            }
             const Hit* h = findHit(t.y);
-            if (!h) {
+            if (inMenu) {                  // Menüpunkt antippen = öffnen
+                if (h) {
+                    *h->sel = h->index;
+                    handle(Event::Click);
+                }
+            } else if (!h) {
                 handle(Event::Click);
             } else if (!editing) {         // erst Bearbeiten öffnen, dann Zeile wählen
                 uint8_t* sel = h->sel;
@@ -994,8 +1024,10 @@ void handleTouch() {
             handle(Event::LongPress);
             break;
         case Touch::Gesture::Step:
-        case Touch::Gesture::Swipe:
             handle(t.dir > 0 ? Event::Right : Event::Left);
+            break;
+        case Touch::Gesture::Swipe:
+            if (editing || inMenu) handle(t.dir > 0 ? Event::Right : Event::Left);
             break;
         default:
             break;

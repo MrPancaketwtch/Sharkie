@@ -2,13 +2,14 @@
 #include "Input.h"
 
 // Bildschirmseiten und Navigation.
-//  Drehen        = Seite wechseln
+//  Hauptmenü     = alle Seiten untereinander (System ganz unten)
+//                  Drehen = Punkt wählen, Drücken = Seite öffnen
 //  Drücken       = Seite bedienen (Bearbeiten-Modus)
-//  BUT1 (Zurück) = Bearbeiten verlassen
-//  Lang drücken  = beim Bearbeiten: zurück wie BUT1, sonst je nach Seite
+//  BUT1 (Zurück) = Bearbeiten verlassen, sonst zurück ins Menü
+//  Lang drücken  = zurück (RDM: neu suchen, Senden: Ziel wechseln)
 // Touch (nach Kalibrierung):
-//  Wischen       = Seite wechseln
-//  Antippen      = wie Drücken (Zeilen in Menüs direkt antippen)
+//  Wischen       = im Menü blättern
+//  Antippen      = wie Drücken (Menüpunkte und Zeilen direkt antippen)
 //  Halten        = wie langes Drücken
 //  Ziehen        = wie Drehen (im Bearbeiten-Modus)
 //  Kopfzeile     = Zurück

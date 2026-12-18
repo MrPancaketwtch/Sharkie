@@ -159,21 +159,22 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 
 | Aktion | Wirkung |
 |---|---|
-| Drehen | Seite wechseln (die Leiste unter der Kopfzeile zeigt vorige und nächste Seite) |
-| Drücken | Seite bedienen |
-| Lang drücken | beim Bearbeiten: **zurück** (wie BUT1). Sonst je nach Seite (siehe unten) |
-| BUT1 | zurück / Senden stoppen |
+| Hauptmenü | Nach dem Start: alle Seiten untereinander, **System** ganz unten |
+| Drehen | im Menü: Punkt wählen. Auf einer Seite: nur beim Bearbeiten |
+| Drücken | im Menü: Seite öffnen. Auf einer Seite: Seite bedienen |
+| Lang drücken | **zurück** (wie BUT1). Ausnahmen: RDM = neu suchen, Senden = Ziel wechseln |
+| BUT1 | zurück: erst aus dem Bearbeiten, dann ins Menü / Senden stoppen |
 
 Mit Touch (vorher einmal **System → Touch kalibrieren**):
 
 | Geste | Wirkung |
 |---|---|
-| Wischen nach links / rechts | nächste / vorige Seite |
-| Antippen | wie Drücken. In Menüs und Listen die Zeile direkt antippen |
+| Menüpunkt antippen | Seite öffnen |
+| Wischen / Ziehen im Menü | blättern |
+| Antippen | wie Drücken. In Listen die Zeile direkt antippen |
 | Halten | wie lang drücken |
 | Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
 | Kopfzeile antippen | zurück (wie BUT1) |
-| Leiste unter der Kopfzeile, links / rechts antippen | vorige / nächste Seite |
 
 Ohne Kalibrierung ist Touch aus. So entstehen keine Geistereingaben, wenn kein Touch angeschlossen ist.
 Die Kalibrierung bleibt gespeichert, auch nach Updates.
