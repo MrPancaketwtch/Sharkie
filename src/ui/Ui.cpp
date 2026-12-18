@@ -406,7 +406,7 @@ void drawSend() {
         }
         y += 8;
         text(8, y, "Druecken       = Senden starten", TFT_DARKGREY); y += 18;
-        text(8, y, "Lang druecken  = Ziel wechseln", TFT_DARKGREY); y += 18;
+        text(8, y, "Drehen         = Ziel wechseln", TFT_DARKGREY); y += 18;
         text(8, y, "Protokoll + Universe: Seite 'Bridge'", TFT_DARKGREY);
         return;
     }
@@ -582,7 +582,7 @@ void drawRdm() {
             text(46, y, clip(name, 24), d.identify ? TFT_ORANGE : TFT_WHITE);
             y += 19;
         }
-        text(6, H - 16, editing ? "Druecken = Details, lang = zurueck" : "Lang druecken = neu suchen",
+        text(6, H - 16, "Druecken = Details, lang = zurueck (Seite neu oeffnen = neu suchen)",
              TFT_DARKGREY, 1);
         return;
     }
@@ -1051,7 +1051,8 @@ void handleClickOnPage() {
         case Page::RdmPage:
             editing = true;
             rdmDetail = false;
-            if (Rdm::count() == 0 && !Rdm::busy()) Rdm::discover();
+            rdmSel = 0;
+            if (!Rdm::busy()) Rdm::discover();      // Seite öffnen = Linie neu absuchen
             break;
         default:
             break;
@@ -1094,19 +1095,16 @@ void handle(Input::Event e) {
         if (!editing && e == Input::Event::Back && opensEditing(page)) openMenu();
     } else if (e == Input::Event::Back) {
         openMenu();
-    } else if (e == Input::Event::Left || e == Input::Event::Right) {
-        // Seite wird nur übers Menü gewechselt
+    } else if ((e == Input::Event::Left || e == Input::Event::Right) && page == Page::Send) {
+        // vor dem Start: Drehen = Ziel XLR / Netz / beides
+        const Router::Target order[] = {Router::Target::Xlr, Router::Target::Net, Router::Target::Both};
+        int i = 0;
+        while (i < 3 && order[i] != Router::target()) i++;
+        Router::setTarget(order[(i + 3 + dirOf(e)) % 3]);
     } else if (e == Input::Event::Click) {
         handleClickOnPage();
-    } else if (e == Input::Event::LongPress && page == Page::RdmPage) {
-        if (!Rdm::busy()) Rdm::discover();
-    } else if (e == Input::Event::LongPress && page == Page::Send) {
-        Router::Target t = Router::target();
-        Router::setTarget(t == Router::Target::Xlr ? Router::Target::Net
-                        : t == Router::Target::Net ? Router::Target::Both
-                                                   : Router::Target::Xlr);
     } else if (e == Input::Event::LongPress) {
-        openMenu();                    // sonst: lang drücken = zurück ins Menü
+        openMenu();                    // lang drücken = immer zurück ins Menü
     }
     lastDrawMs = 0;   // sofort neu zeichnen
 }
@@ -1115,7 +1113,7 @@ void handle(Input::Event e) {
 void handleTouch() {
     using Input::Event;
     bool wasCalibrating = Touch::calibrating();
-    Touch::Event t = Touch::poll(editing || inMenu);
+    Touch::Event t = Touch::poll(editing || inMenu || page == Page::Send);
     if (wasCalibrating) {
         lastDrawMs = 0;   // Fortschritt sofort zeigen
         return;
@@ -1152,7 +1150,7 @@ void handleTouch() {
             handle(t.dir > 0 ? Event::Right : Event::Left);
             break;
         case Touch::Gesture::Swipe:
-            if (editing || inMenu) handle(t.dir > 0 ? Event::Right : Event::Left);
+            if (editing || inMenu || page == Page::Send) handle(t.dir > 0 ? Event::Right : Event::Left);
             break;
         default:
             break;

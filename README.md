@@ -162,7 +162,7 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 | Hauptmenü | Nach dem Start: alle Seiten untereinander, **System** ganz unten |
 | Drehen | im Menü: Punkt wählen. Auf einer Seite: Zeile/Wert ändern |
 | Drücken | im Menü: Seite öffnen, Seiten mit Bedienung sind sofort bedienbar. Auf einer Seite: ausführen |
-| Lang drücken | **zurück** (wie BUT1). Ausnahmen: RDM = neu suchen, Senden = Ziel wechseln |
+| Lang drücken | **zurück** (wie BUT1), auf jeder Seite |
 | BUT1 | zurück ins Menü (aus Unterpunkten erst eine Ebene zurück) / Senden stoppen |
 
 Mit Touch (vorher einmal **System → Touch kalibrieren**):
@@ -198,7 +198,7 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **sACN Monitor** | empfangene sACN-Universes mit Quellenname, Priorität und fps, warnt bei mehreren Quellen. Bedienung wie Art-Net Monitor |
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
 | **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken (in der Seitenansicht) = neu suchen |
-| **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
+| **Senden** | Werte von Hand senden. Drehen (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
 | **System** | Version, Update-Status, WLAN, Web-Freigabe, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren |
 
