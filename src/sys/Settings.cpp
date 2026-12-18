@@ -28,4 +28,23 @@ bool touchCalibration(int16_t* values) {
 void setTouchCalibration(const int16_t* values) {
     prefs.putBytes("touch_cal", values, 5 * sizeof(int16_t));
 }
+
+StaticIpConfig staticIp() {
+    StaticIpConfig c;
+    c.enabled = prefs.getBool("ip_static", false);
+    c.ip = IPAddress(prefs.getUInt("ip_addr", 0));
+    c.mask = IPAddress(prefs.getUInt("ip_mask", 0));
+    c.gateway = IPAddress(prefs.getUInt("ip_gw", 0));
+    c.dns = IPAddress(prefs.getUInt("ip_dns", 0));
+    if ((uint32_t)c.ip == 0 || (uint32_t)c.mask == 0) c.enabled = false;
+    return c;
+}
+
+void setStaticIp(const StaticIpConfig& c) {
+    prefs.putBool("ip_static", c.enabled);
+    prefs.putUInt("ip_addr", (uint32_t)c.ip);
+    prefs.putUInt("ip_mask", (uint32_t)c.mask);
+    prefs.putUInt("ip_gw", (uint32_t)c.gateway);
+    prefs.putUInt("ip_dns", (uint32_t)c.dns);
+}
 }  // namespace Settings

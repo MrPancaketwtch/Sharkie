@@ -72,8 +72,15 @@ uint8_t rdmRow = RdmIdentify;
 bool rdmAdjust = false;
 uint16_t rdmNewAddress = 1;
 // System
-enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowTouch, SysRowCount };
+enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, SysRowCount };
 uint8_t systemRow = RowCheck;
+// System > Netzwerk-Adresse (DHCP/APIPA oder feste IP)
+enum NetCfgRow : uint8_t { NetMode, NetIp, NetMask, NetGw, NetDns, NetSave, NetCfgCount };
+bool netCfg = false;               // Editor offen
+uint8_t netRow = NetMode;
+int8_t netOctet = -1;              // >= 0: Oktett wird bearbeitet
+bool netStatic = false;
+uint8_t netAddr[4][4];             // Entwurf: IP, Maske, Gateway, DNS
 
 // Touch: antippbare Zeilen, werden beim Zeichnen eingetragen
 struct Hit {
@@ -226,8 +233,13 @@ void drawStatus() {
 
     row(y, "Ethernet", n.linkUp ? String(n.speedMbps) + " Mbit/s" : "kein Link",
         n.linkUp ? TFT_GREEN : TFT_RED); y += dy;
-    row(y, "IP", n.hasIp ? n.ip.toString() : (n.linkUp ? "warte auf DHCP" : "-"),
-        n.hasIp ? TFT_WHITE : TFT_ORANGE); y += dy;
+    if (n.hasIp) {
+        row(y, "IP", n.ip.toString() + "  (" + Network::modeText(n.mode) + ")",
+            n.mode == AddrMode::Apipa ? TFT_ORANGE : TFT_WHITE);
+    } else {
+        row(y, "IP", n.linkUp ? "warte auf DHCP" : "-", n.linkUp ? TFT_ORANGE : TFT_WHITE);
+    }
+    y += dy;
     row(y, "Switch", nb.valid ? String(nb.systemName) + " / " + nb.portId : "-"); y += dy;
     row(y, "VLAN", nb.valid && nb.vlan ? String(nb.vlan) : "-"); y += dy;
 
@@ -269,10 +281,13 @@ void drawNetwork() {
     row(y, "Link", n.linkUp ? "verbunden" : "kein Link", n.linkUp ? TFT_GREEN : TFT_RED); y += dy;
     row(y, "Speed", n.linkUp ? String(n.speedMbps) + " Mbit/s " + (n.fullDuplex ? "FD" : "HD") : "-"); y += dy;
     row(y, "MAC", n.mac.length() ? n.mac : "-"); y += dy;
-    row(y, "IP", ipOrDash(n.ip, n.hasIp)); y += dy;
+    String ipText = ipOrDash(n.ip, n.hasIp);
+    if (n.hasIp) ipText += "  (" + String(Network::modeText(n.mode)) + ")";
+    else if (n.linkUp) ipText = "warte auf DHCP";
+    row(y, "IP", ipText, n.hasIp && n.mode == AddrMode::Apipa ? TFT_ORANGE : TFT_WHITE); y += dy;
     row(y, "Maske", ipOrDash(n.subnet, n.hasIp)); y += dy;
-    row(y, "Gateway", ipOrDash(n.gateway, n.hasIp)); y += dy;
-    row(y, "DNS", ipOrDash(n.dns, n.hasIp)); y += dy;
+    row(y, "Gateway", ipOrDash(n.gateway, n.hasIp && (uint32_t)n.gateway)); y += dy;
+    row(y, "DNS", ipOrDash(n.dns, n.hasIp && (uint32_t)n.dns)); y += dy;
     row(y, "Link-Wechsel", String(n.linkChanges), n.linkChanges > 2 ? TFT_ORANGE : TFT_WHITE);
 }
 
@@ -594,10 +609,99 @@ void drawRdm() {
     text(6, H - 16, busy ? m : String("BUT1 = zurueck zur Liste"), busy ? TFT_YELLOW : TFT_DARKGREY, 1);
 }
 
+void drawNetConfig() {
+    const char* names[NetCfgCount] = {"Adresse", "IP", "Maske", "Gateway", "DNS", ""};
+    int y = HEADER_H + 6;
+    for (uint8_t r = 0; r < NetCfgCount; r++) {
+        bool sel = netRow == r;
+        if (sel) frame.fillRect(2, y - 2, W - 4, 22, TFT_DARKGREY);
+        if (netOctet < 0) hitRow(y - 2, 22, netRow, r);
+        bool dim = !netStatic && r >= NetIp && r <= NetDns;
+        uint16_t c = dim ? TFT_DARKGREY : TFT_WHITE;
+        if (r == NetMode) {
+            text(8, y, names[r], TFT_LIGHTGREY);
+            text(100, y, netStatic ? "fest (statisch)" : "automatisch (DHCP/APIPA)", TFT_WHITE);
+        } else if (r == NetSave) {
+            text(8, y, "Speichern und anwenden", TFT_GREEN);
+        } else {
+            text(8, y, names[r], dim ? TFT_DARKGREY : TFT_LIGHTGREY);
+            const uint8_t* a = netAddr[r - NetIp];
+            int x = 100;
+            for (int o = 0; o < 4; o++) {
+                String part = String(a[o]);
+                text(x, y, part, sel && netOctet == o ? TFT_YELLOW : c);
+                x += frame.textWidth(part, 2);
+                if (o < 3) { text(x, y, ".", c); x += frame.textWidth(".", 2); }
+            }
+        }
+        y += 22;
+    }
+    y += 6;
+    frame.drawFastHLine(0, y, W, TFT_DARKGREY);
+    y += 6;
+    const char* hint = netOctet >= 0 ? "Drehen = Wert, Druecken = naechste Zahl"
+                     : netStatic     ? "Druecken = aendern, lang = abbrechen"
+                                     : "Ohne DHCP nach 10 s: 169.254.x.y";
+    text(8, y, hint, TFT_DARKGREY);
+}
+
+void openNetConfig() {
+    StaticIpConfig c = Settings::staticIp();
+    const NetStatus& n = Network::status();
+    netStatic = c.enabled;
+    IPAddress v[4] = {c.ip, c.mask, c.gateway, c.dns};
+    if (!(uint32_t)c.ip) {               // noch nie eingestellt: aktuelle Adresse vorschlagen
+        if (n.hasIp && n.mode == AddrMode::Dhcp) {
+            v[0] = n.ip; v[1] = n.subnet; v[2] = n.gateway; v[3] = n.dns;
+        } else {
+            v[0] = IPAddress(192, 168, 1, 50); v[1] = IPAddress(255, 255, 255, 0);
+            v[2] = IPAddress(0, 0, 0, 0); v[3] = IPAddress(0, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i < 4; i++)
+        for (int o = 0; o < 4; o++) netAddr[i][o] = v[i][o];
+    netRow = NetMode;
+    netOctet = -1;
+    netCfg = true;
+}
+
+void saveNetConfig() {
+    StaticIpConfig c;
+    c.enabled = netStatic;
+    IPAddress* dst[4] = {&c.ip, &c.mask, &c.gateway, &c.dns};
+    for (int i = 0; i < 4; i++)
+        *dst[i] = IPAddress(netAddr[i][0], netAddr[i][1], netAddr[i][2], netAddr[i][3]);
+    if (c.enabled && (!(uint32_t)c.ip || !(uint32_t)c.mask)) return;   // unvollständig
+    Settings::setStaticIp(c);
+    Network::applyConfig();
+    netCfg = false;
+}
+
+void handleNetConfig(Input::Event e, int dir) {
+    if (netOctet >= 0) {
+        uint8_t* a = netAddr[netRow - NetIp];
+        if (dir) a[netOctet] = (uint8_t)(a[netOctet] + dir);
+        if (e == Input::Event::Click && ++netOctet > 3) netOctet = -1;
+        if (e == Input::Event::Back) netOctet = -1;
+        return;
+    }
+    if (dir) {
+        do {
+            netRow = (netRow + NetCfgCount + dir) % NetCfgCount;
+        } while (!netStatic && netRow >= NetIp && netRow <= NetDns);
+    }
+    if (e == Input::Event::Back) netCfg = false;          // abbrechen, nichts speichern
+    if (e != Input::Event::Click) return;
+    if (netRow == NetMode) netStatic = !netStatic;
+    else if (netRow == NetSave) saveNetConfig();
+    else if (netStatic) netOctet = 0;
+}
+
 void drawSystem() {
+    if (netCfg) { drawNetConfig(); return; }
     Updater::Status us = Updater::status();
     int y = HEADER_H + 6;
-    const int dy = 19;
+    const int dy = 17;   // eng, damit alle System-Zeilen passen
     if (WebUi::setupActive()) {
         frame.drawRect(4, y - 2, W - 8, 92, TFT_YELLOW);
         text(10, y, "WLAN-Einrichtung: mit dem Handy", TFT_YELLOW); y += 20;
@@ -630,6 +734,7 @@ void drawSystem() {
         us.state == Updater::State::Available ? "Update installieren" : "(kein Update zum Installieren)",
         WebUi::unlocked() && !WebUi::setupActive() ? "Web-Freigabe beenden" : "Web-Freigabe (10 min)",
         WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten (Hotspot)",
+        Settings::staticIp().enabled ? "Netzwerk-Adresse: fest" : "Netzwerk-Adresse: DHCP",
         Touch::calibrated() ? "Touch neu kalibrieren" : "Touch kalibrieren",
     };
     for (uint8_t r = 0; r < SysRowCount; r++) {
@@ -778,7 +883,7 @@ void handleEdit(Input::Event e) {
     switch (page) {
         case Page::DmxMonitor:
             if (dir) scrollGrid(dmxFirst, dir);
-            if (e == Input::Event::Back || e == Input::Event::Click) editing = false;
+            if (e == Input::Event::Back) editing = false;
             break;
         case Page::ArtMonitor:
             if (dir) scrollGrid(artFirst, dir);
@@ -874,6 +979,7 @@ void handleEdit(Input::Event e) {
             if (e == Input::Event::Back) rdmDetail = false;
             break;
         case Page::System:
+            if (netCfg) { handleNetConfig(e, dir); break; }
             if (dir) systemRow = (systemRow + SysRowCount + dir) % SysRowCount;
             if (e == Input::Event::Back) editing = false;
             if (e == Input::Event::Click) {
@@ -886,6 +992,9 @@ void handleEdit(Input::Event e) {
                     case RowSetup:
                         if (WebUi::setupActive()) WebUi::stopSetup(); else WebUi::startSetup();
                         break;
+                    case RowNet:
+                        openNetConfig();
+                        break;
                     case RowTouch:
                         Touch::startCalibration();
                         break;
@@ -895,6 +1004,18 @@ void handleEdit(Input::Event e) {
         default:
             editing = false;
             break;
+    }
+}
+
+// Seiten, die beim Öffnen aus dem Menü direkt bedienbar sind (kein zweiter Klick).
+// Senden bleibt bewusst bei "Klick = Senden starten", damit das Öffnen keine Show stört.
+bool opensEditing(Page p) {
+    switch (p) {
+        case Page::DmxMonitor: case Page::ArtMonitor: case Page::SacnMonitor:
+        case Page::Bridge: case Page::System: case Page::PingPage: case Page::RdmPage:
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -918,6 +1039,7 @@ void handleClickOnPage() {
             break;
         case Page::System:
             editing = true;
+            netCfg = false;
             systemRow = RowCheck;
             break;
         case Page::PingPage:
@@ -964,9 +1086,12 @@ void handle(Input::Event e) {
         else if (e == Input::Event::Click) {
             page = (Page)menuSel;
             inMenu = false;
+            if (opensEditing(page)) handleClickOnPage();
         }
     } else if (editing) {
         handleEdit(e);
+        // Zurück aus der Bedienung führt auf diesen Seiten direkt ins Menü
+        if (!editing && e == Input::Event::Back && opensEditing(page)) openMenu();
     } else if (e == Input::Event::Back) {
         openMenu();
     } else if (e == Input::Event::Left || e == Input::Event::Right) {

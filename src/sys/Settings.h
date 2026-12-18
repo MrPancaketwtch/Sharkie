@@ -1,5 +1,12 @@
 #pragma once
 #include <Arduino.h>
+#include <IPAddress.h>
+
+// Feste IP für Ethernet (sonst DHCP mit APIPA-Rückfall)
+struct StaticIpConfig {
+    bool enabled = false;
+    IPAddress ip, mask, gateway, dns;
+};
 
 // Dauerhaft gespeicherte Einstellungen (NVS-Flash)
 namespace Settings {
@@ -12,4 +19,6 @@ namespace Settings {
     // Touch-Kalibrierung (5 Werte), false = noch nicht kalibriert
     bool touchCalibration(int16_t* values);
     void setTouchCalibration(const int16_t* values);
+    StaticIpConfig staticIp();
+    void setStaticIp(const StaticIpConfig& c);
 }

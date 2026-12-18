@@ -32,6 +32,7 @@ void setup() {
 }
 
 void loop() {
+    Network::update();
     Dmx::update();
     ArtNet::update();
     Sacn::update();

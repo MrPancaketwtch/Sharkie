@@ -160,10 +160,10 @@ Die GitHub Action baut die Firmware mit dieser Versionsnummer, signiert sie und 
 | Aktion | Wirkung |
 |---|---|
 | Hauptmenü | Nach dem Start: alle Seiten untereinander, **System** ganz unten |
-| Drehen | im Menü: Punkt wählen. Auf einer Seite: nur beim Bearbeiten |
-| Drücken | im Menü: Seite öffnen. Auf einer Seite: Seite bedienen |
+| Drehen | im Menü: Punkt wählen. Auf einer Seite: Zeile/Wert ändern |
+| Drücken | im Menü: Seite öffnen, Seiten mit Bedienung sind sofort bedienbar. Auf einer Seite: ausführen |
 | Lang drücken | **zurück** (wie BUT1). Ausnahmen: RDM = neu suchen, Senden = Ziel wechseln |
-| BUT1 | zurück: erst aus dem Bearbeiten, dann ins Menü / Senden stoppen |
+| BUT1 | zurück ins Menü (aus Unterpunkten erst eine Ebene zurück) / Senden stoppen |
 
 Mit Touch (vorher einmal **System → Touch kalibrieren**):
 
@@ -171,7 +171,7 @@ Mit Touch (vorher einmal **System → Touch kalibrieren**):
 |---|---|
 | Menüpunkt antippen | Seite öffnen |
 | Wischen / Ziehen im Menü | blättern |
-| Antippen | wie Drücken. In Listen die Zeile direkt antippen |
+| Antippen | wie Drücken. In Listen die Zeile direkt antippen, ein Tipp genügt |
 | Halten | wie lang drücken |
 | Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
 | Kopfzeile antippen | zurück (wie BUT1) |
@@ -189,18 +189,33 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | Seite | Inhalt |
 |---|---|
 | **Status** | Link, IP, Switch/Port, VLAN, DMX, Art-Net, aktive Route |
-| **Netzwerk** | Speed/Duplex, MAC, IP, Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator) |
+| **Netzwerk** | Speed/Duplex, MAC, IP mit Herkunft (DHCP / APIPA / fest), Maske, Gateway, DNS, Link-Wechsel (Wackelkontakt-Indikator) |
 | **Ping** | Dauer-Ping auf Gateway, DNS lokal (vom DHCP), Switch (aus LLDP/CDP), DNS 1.1.1.1 (Cloudflare, prüft den Weg ins Internet) oder eine eigene IP. Zeigt Antwortzeit, Verlust, min/avg/max. Drücken, Ziel wählen, Drücken = Start/Stopp. Bei „Eigene IP“ Oktett für Oktett eindrehen |
 | **Switch (LLDP/CDP)** | Switch-Name, Port, Port-Beschreibung, VLAN, Mgmt-IP, PoE, Modell |
-| **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drücken, dann Drehen = blättern) |
+| **DMX Monitor** | XLR-Eingang: fps, Kanäle, Start-Code, Fehler, 32 Kanäle pro Seite (Drehen = blättern) |
 | **DMX Timing** | Break- und MAB-Länge des eingehenden Signals (aktuell, min, max) mit Prüfung gegen die Norm (Break ≥ 88 µs, MAB ≥ 8 µs), fps, Fehler. Drücken = Min/Max zurücksetzen |
-| **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drücken, dann Drehen = blättern, Drücken = nächstes Universe |
+| **Art-Net Monitor** | empfangene Universes mit Quelle und fps, warnt bei **zwei Quellen auf einem Universe**. Drehen = blättern, Drücken = nächstes Universe |
 | **sACN Monitor** | empfangene sACN-Universes mit Quellenname, Priorität und fps, warnt bei mehreren Quellen. Bedienung wie Art-Net Monitor |
 | **Art-Net Nodes** | per ArtPoll gefundene Geräte. Drücken = neu suchen |
 | **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken (in der Seitenansicht) = neu suchen |
 | **Senden** | Werte von Hand senden. Lang drücken (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
-| **System** | Version, Update-Status, WLAN, Web-Freigabe. Drücken = Menü: Update suchen/installieren, Web-Freigabe, WLAN einrichten |
+| **System** | Version, Update-Status, WLAN, Web-Freigabe, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren |
+
+### Netzwerk-Adresse: DHCP, APIPA, feste IP
+
+- **Automatisch (Standard):** Sharkie fragt per DHCP nach einer Adresse. Kommt nach
+  10 Sekunden keine, nimmt es wie ein Windows-PC eine **APIPA-Adresse 169.254.x.y**
+  (Maske 255.255.0.0). Vorher prüft es per ARP, dass die Adresse frei ist. Damit klappt
+  Art-Net/sACN auch direkt am Pult oder Node ohne DHCP-Server, wenn die Gegenseite ebenfalls
+  APIPA nutzt. Status und Netzwerk zeigen dann „(APIPA)“ in Orange. Im Hintergrund fragt
+  Sharkie alle 30 s nach einem DHCP-Server und wechselt sofort, wenn einer antwortet.
+  Bei jedem neuen Link wird wieder zuerst DHCP versucht.
+- **Fest:** **System → Netzwerk-Adresse** öffnen, „Adresse“ auf *fest* stellen, IP, Maske,
+  Gateway und DNS Zahl für Zahl eindrehen (Drücken = nächste Zahl), dann „Speichern und
+  anwenden“. Gateway und DNS dürfen 0.0.0.0 bleiben, wenn es keine gibt. Lang drücken oder
+  BUT1 = abbrechen ohne Speichern. Die Einstellung bleibt gespeichert, auch nach Updates.
+  Zurück auf automatisch: dort „Adresse“ wieder umstellen und speichern.
 
 ### Hinweise
 
@@ -238,7 +253,7 @@ include/pins.h       Pinbelegung
 include/config.h     Name, Version, Zeitwerte
 src/main.cpp         Hauptschleife
 src/Router.*         wer sendet wohin (manuell, Bridge)
-src/net/Network.*    Ethernet, Link- und DHCP-Status
+src/net/Network.*    Ethernet, Link, DHCP / APIPA / feste IP
 src/net/Lldp.*       LLDP/CDP mitlesen
 src/net/ArtNet.*     Art-Net senden/empfangen, ArtPoll
 src/net/Sacn.*       sACN/E1.31 senden/empfangen, Universe-Discovery
