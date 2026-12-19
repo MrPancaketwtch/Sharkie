@@ -228,20 +228,16 @@ schaltet ein Taster Sharkie ein und aus, und Sharkie kann sich selbst abschalten
 Teile: Pololu #2808, Schottky-Diode 1N5819 (oder SS14), 2 × Widerstand 10 kΩ,
 ein Taster (schließt beim Drücken) fürs Gehäuse, Akku-Zwischenkabel.
 
-```
-Akku +  ───────────── VIN  ┌──────────────┐  VOUT ─────── Akkubuchse + (Board)
-                  │        │ Pololu #2808 │         │
-                  └──|◄────┤ (Diode parallel, Kathode zum Akku)
-                    1N5819 │              │
-Akku −  ───────────── GND  │  A ──┐ Taster│
-         └──────────────────────────────────────────── Akkubuchse − (Board)
-                           │  B ──┘       │
-                           │  OFF ◄──┬── 10 kΩ ── GPIO3 (U0RXD) am Board
-                           └─────────│────┘
-                                   10 kΩ
-                                     │
-                                    GND
-```
+| Von | Nach |
+|---|---|
+| Akku + | Modul **VIN** |
+| Modul **VOUT** | Akkubuchse + am Board |
+| Akku − | Akkubuchse − am Board **und** Modul **GND** |
+| Diode 1N5819: Anode (ohne Ring) | Modul **VOUT** |
+| Diode 1N5819: Kathode (mit Ring) | Modul **VIN** |
+| Taster | Modul **A** und **B** |
+| GPIO3 (U0RXD) am Board | 10 kΩ → Modul **OFF** |
+| Modul **OFF** | 10 kΩ → GND |
 
 Wichtig:
 - **Die Diode ist Pflicht.** Das Modul leitet nur vom Akku zum Board. Ohne Diode kann
