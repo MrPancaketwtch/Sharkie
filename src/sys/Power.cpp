@@ -1,5 +1,7 @@
 #include "Power.h"
 #include "pins.h"
+#include <esp_rom_gpio.h>
+#include <soc/gpio_sig_map.h>
 
 namespace Power {
 namespace {
@@ -9,6 +11,14 @@ const uint32_t INTERVAL_MS = 30000;
 uint32_t nextMs = 0;
 float volts = 0;
 bool ext = false;
+// Unterspannung: zweimal hintereinander (60 s) unter EMPTY_V -> ausschalten
+const float EMPTY_V = 3.30f;
+const float LOW_V = 3.45f;
+uint8_t emptyCount = 0;
+bool autoOffDone = false;
+Off off = Off::None;
+bool offLow = false;
+uint32_t offMs = 0;
 
 // LiPo-Entladekurve grob angenähert: Spannung -> Prozent
 uint8_t toPercent(float v) {
@@ -35,6 +45,12 @@ void measure() {
 }  // namespace
 
 void begin() {
+    if (PIN_POWER_OFF >= 0) {
+        // UART-Empfang vom Pin lösen (bleibt intern auf "Ruhe"), Pin als Ausgang low
+        esp_rom_gpio_connect_in_signal(GPIO_MATRIX_CONST_ONE_INPUT, U0RXD_IN_IDX, false);
+        pinMode(PIN_POWER_OFF, OUTPUT);
+        digitalWrite(PIN_POWER_OFF, LOW);
+    }
     analogSetPinAttenuation(PIN_BAT_SENSE, ADC_11db);
     if (PIN_EXT_POWER >= 0) pinMode(PIN_EXT_POWER, INPUT);
     measure();
@@ -42,10 +58,40 @@ void begin() {
 }
 
 void update() {
+    if (off == Off::Pending && millis() - offMs > 1500) off = Off::StillPowered;
     if ((int32_t)(millis() - nextMs) < 0) return;
     nextMs = millis() + INTERVAL_MS;
     measure();
+    if (!batteryPresent() || volts > 3.50f) {
+        emptyCount = 0;
+        autoOffDone = false;
+        return;
+    }
+    if (volts < EMPTY_V && ++emptyCount >= 2 && !autoOffDone) {
+        autoOffDone = true;               // nur einmal, bis wieder geladen
+        Serial.printf("[PWR] Akku leer (%.2f V), schalte aus\n", volts);
+        powerOff(true);
+    }
 }
+
+bool canPowerOff() { return PIN_POWER_OFF >= 0; }
+
+void powerOff(bool lowBattery) {
+    off = Off::Pending;
+    offLow = lowBattery;
+    offMs = millis();
+    if (PIN_POWER_OFF < 0) return;
+    Serial.println("[PWR] Ausschalten");
+    Serial.flush();
+    digitalWrite(PIN_POWER_OFF, HIGH);    // Puls > 1 V auf OFF
+    delay(100);
+    digitalWrite(PIN_POWER_OFF, LOW);
+}
+
+Off offState() { return off; }
+bool offWasLowBattery() { return offLow; }
+void cancelOff() { off = Off::None; }
+bool batteryLow() { return batteryPresent() && volts < LOW_V; }
 
 bool batteryPresent() { return volts > 2.5f && volts < 4.5f; }
 float batteryVolts() { return volts; }

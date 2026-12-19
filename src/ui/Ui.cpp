@@ -72,8 +72,9 @@ uint8_t rdmRow = RdmIdentify;
 bool rdmAdjust = false;
 uint16_t rdmNewAddress = 1;
 // System
-enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, SysRowCount };
+enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, RowOff, SysRowCount };
 uint8_t systemRow = RowCheck;
+uint32_t offConfirmMs = 0;         // Ausschalten: zweiter Klick innerhalb von 4 s
 // System > Netzwerk-Adresse (DHCP/APIPA oder feste IP)
 enum NetCfgRow : uint8_t { NetMode, NetIp, NetMask, NetGw, NetDns, NetSave, NetCfgCount };
 bool netCfg = false;               // Editor offen
@@ -720,30 +721,33 @@ void drawSystem() {
         String wifi = Settings::hasWifi() ? Settings::wifiSsid() : String("nicht eingerichtet");
         if (WiFi.status() == WL_CONNECTED) wifi += " (verbunden)";
         row(y, "WLAN", wifi); y += dy;
-        String web = WebUi::unlocked() ? "frei, noch " + String(WebUi::unlockRemainingS() / 60 + 1) + " min"
-                                       : String("gesperrt");
-        row(y, "Web", web, WebUi::unlocked() ? TFT_ORANGE : TFT_WHITE); y += dy;
         String bat = Power::batteryPresent() ? String(Power::batteryVolts(), 2) + " V, " +
                                                Power::batteryPercent() + "%" : String("nicht erkannt");
         if (Power::external()) bat += " (laedt / extern)";
         row(y, "Akku", bat); y += dy + 4;
     }
 
-    const char* labels[SysRowCount] = {
+    bool confirmOff = offConfirmMs && millis() - offConfirmMs < 4000;
+    String webLabel = WebUi::unlocked() && !WebUi::setupActive()
+        ? "Web-Freigabe beenden (noch " + String(WebUi::unlockRemainingS() / 60 + 1) + " min)"
+        : String("Web-Freigabe (10 min)");
+    String labels[SysRowCount] = {
         "Nach Update suchen",
         us.state == Updater::State::Available ? "Update installieren" : "(kein Update zum Installieren)",
-        WebUi::unlocked() && !WebUi::setupActive() ? "Web-Freigabe beenden" : "Web-Freigabe (10 min)",
+        webLabel,
         WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten (Hotspot)",
         Settings::staticIp().enabled ? "Netzwerk-Adresse: fest" : "Netzwerk-Adresse: DHCP",
         Touch::calibrated() ? "Touch neu kalibrieren" : "Touch kalibrieren",
+        confirmOff ? "Nochmal druecken = AUS" : "Ausschalten",
     };
     for (uint8_t r = 0; r < SysRowCount; r++) {
         bool sel = editing && systemRow == r;
-        if (sel) frame.fillRect(2, y - 2, W - 4, 20, TFT_DARKGREY);
-        hitRow(y - 2, 20, systemRow, r);
+        if (sel) frame.fillRect(2, y - 2, W - 4, 19, TFT_DARKGREY);
+        hitRow(y - 2, 19, systemRow, r);
         bool dim = r == RowInstall && us.state != Updater::State::Available;
-        text(10, y, labels[r], dim ? TFT_DARKGREY : TFT_WHITE);
-        y += 20;
+        uint16_t c = dim ? TFT_DARKGREY : r == RowOff && confirmOff ? TFT_ORANGE : TFT_WHITE;
+        text(10, y, labels[r], c);
+        y += 19;
     }
 }
 
@@ -785,6 +789,35 @@ bool drawUpdateOverlay() {
     return true;
 }
 
+void drawPowerOff() {
+    Power::Off o = Power::offState();
+    frame.setTextDatum(MC_DATUM);
+    int y = H / 2 - 30;
+    if (o == Power::Off::Pending) {
+        frame.setTextColor(TFT_ORANGE, TFT_BLACK);
+        frame.drawString(Power::offWasLowBattery() ? "Akku leer" : "Ausschalten ...", W / 2, y, 4);
+        return;
+    }
+    const char* l1;
+    const char* l2;
+    if (Power::offWasLowBattery()) {
+        l1 = "Akku fast leer!";
+        l2 = "Bitte laden (PoE oder USB)";
+    } else if (Power::canPowerOff()) {
+        l1 = "Akku ist getrennt";
+        l2 = "Sharkie laeuft ueber PoE/USB weiter";
+    } else {
+        l1 = "Kein Ein/Aus-Modul";
+        l2 = "PIN_POWER_OFF in pins.h ist -1";
+    }
+    frame.setTextColor(TFT_ORANGE, TFT_BLACK);
+    frame.drawString(l1, W / 2, y, 4);
+    frame.setTextColor(TFT_WHITE, TFT_BLACK);
+    frame.drawString(l2, W / 2, y + 36, 2);
+    frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    frame.drawString("Druecken = weiter", W / 2, y + 66, 2);
+}
+
 void draw() {
     hitCount = 0;
     if (Touch::calibrating()) {
@@ -793,6 +826,11 @@ void draw() {
     }
     frame.fillSprite(TFT_BLACK);
     drawHeader();
+    if (Power::offState() != Power::Off::None) {
+        drawPowerOff();
+        frame.pushSprite(0, 0);
+        return;
+    }
     if (inMenu) {
         drawMenu();
         drawUpdateOverlay();
@@ -998,6 +1036,14 @@ void handleEdit(Input::Event e) {
                     case RowTouch:
                         Touch::startCalibration();
                         break;
+                    case RowOff:
+                        if (offConfirmMs && millis() - offConfirmMs < 4000) {
+                            offConfirmMs = 0;
+                            Power::powerOff();
+                        } else {
+                            offConfirmMs = millis();
+                        }
+                        break;
                 }
             }
             break;
@@ -1079,6 +1125,11 @@ void handle(Input::Event e) {
     if (e == Input::Event::BackLong && !(editing && page == Page::Send)) e = Input::Event::Back;
     if (Touch::calibrating()) {
         if (e == Input::Event::Back) Touch::cancelCalibration();
+        lastDrawMs = 0;
+        return;
+    }
+    if (Power::offState() != Power::Off::None) {     // Ausschalt-Hinweis
+        if (Power::offState() == Power::Off::StillPowered) Power::cancelOff();
         lastDrawMs = 0;
         return;
     }

@@ -200,7 +200,7 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken (in der Seitenansicht) = neu suchen |
 | **Senden** | Werte von Hand senden. Drehen (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
-| **System** | Version, Update-Status, WLAN, Web-Freigabe, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren |
+| **System** | Version, Update-Status, WLAN, Web-Freigabe, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren, Ausschalten |
 
 ### Netzwerk-Adresse: DHCP, APIPA, feste IP
 
@@ -216,6 +216,46 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
   anwenden“. Gateway und DNS dürfen 0.0.0.0 bleiben, wenn es keine gibt. Lang drücken oder
   BUT1 = abbrechen ohne Speichern. Die Einstellung bleibt gespeichert, auch nach Updates.
   Zurück auf automatisch: dort „Adresse“ wieder umstellen und speichern.
+
+### Ein/Aus-Taster (optional)
+
+Das Olimex-Board hat keinen Schalter: Mit Akku läuft es, bis der Akku leer ist.
+Mit einem **Pololu Mini Pushbutton Power Switch LV (#2808)** zwischen Akku und Board
+schaltet ein Taster Sharkie ein und aus, und Sharkie kann sich selbst abschalten:
+über **System → Ausschalten** (zweimal drücken) und automatisch bei leerem Akku
+(zweimal hintereinander unter 3,30 V, also nach etwa 1 Minute).
+
+Teile: Pololu #2808, Schottky-Diode 1N5819 (oder SS14), 2 × Widerstand 10 kΩ,
+ein Taster (schließt beim Drücken) fürs Gehäuse, Akku-Zwischenkabel.
+
+```
+Akku +  ───────────── VIN  ┌──────────────┐  VOUT ─────── Akkubuchse + (Board)
+                  │        │ Pololu #2808 │         │
+                  └──|◄────┤ (Diode parallel, Kathode zum Akku)
+                    1N5819 │              │
+Akku −  ───────────── GND  │  A ──┐ Taster│
+         └──────────────────────────────────────────── Akkubuchse − (Board)
+                           │  B ──┘       │
+                           │  OFF ◄──┬── 10 kΩ ── GPIO3 (U0RXD) am Board
+                           └─────────│────┘
+                                   10 kΩ
+                                     │
+                                    GND
+```
+
+Wichtig:
+- **Die Diode ist Pflicht.** Das Modul leitet nur vom Akku zum Board. Ohne Diode kann
+  das Board den Akku nicht laden. Mit Diode lädt der Akku immer, wenn PoE oder USB
+  dran ist, auch wenn Sharkie aus ist. Wegen der Diode wird er nur auf etwa 4,0 V
+  geladen (rund 85–90 %). Das schont den Akku.
+- **GPIO3** ist der einzige freie Pin, er ist auch die Empfangsleitung zum Flashen per USB.
+  Der 10-k-Teiler sorgt dafür, dass das Flashen weiter geht und das Modul beim Start
+  nicht abschaltet. Die serielle Konsole kann dann nur noch senden, nicht empfangen.
+  Den Pin vor dem Löten am Board-Aufdruck (GPIO3 / U0RXD / RXD) prüfen.
+- Ohne Modul: in `include/pins.h` `PIN_POWER_OFF` auf `-1` setzen.
+- Hängt Sharkie an PoE oder USB, trennt „Ausschalten“ nur den Akku. Sharkie läuft
+  weiter und zeigt das an.
+- Die Akkuleitungen nie gleichzeitig abisolieren, Polarität vor dem Einstecken messen.
 
 ### Hinweise
 

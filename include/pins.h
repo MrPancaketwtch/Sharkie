@@ -38,3 +38,15 @@
 // GPIO39 ist jetzt die Touch-Datenleitung (T_DO). Die Lötbrücke für die
 // Netzteil-Erkennung (PWR_SENS) auf dem Board muss deshalb OFFEN bleiben.
 #define PIN_EXT_POWER   -1   // -1 = nicht vorhanden
+
+// ---- Ein/Aus-Taster (Pololu Mini Pushbutton Power Switch LV, #2808) ----
+// Das Modul sitzt zwischen Akku und Akkubuchse. Sharkie schaltet sich selbst
+// ab, indem es einen kurzen High-Puls auf OFF gibt. Alle anderen GPIOs sind
+// belegt, darum GPIO3 (UART-Empfang, wird nur zum Flashen per USB gebraucht):
+//   GPIO3 --10k-- OFF,  OFF --10k-- GND
+// Der Spannungsteiler hält OFF beim Start sicher unter 1 V (interner Pull-up
+// des ESP32) und lässt das Flashen per USB weiter funktionieren.
+// Schottky-Diode (1N5819) parallel zum Modul: Anode an VOUT (Board),
+// Kathode an VIN (Akku) – sonst kann das Board den Akku nicht laden.
+// -1 = kein Modul eingebaut.
+#define PIN_POWER_OFF   3
