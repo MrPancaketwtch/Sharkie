@@ -14,8 +14,6 @@ Netzwerk-Link und DHCP prüfen. Ausbaustufe 1 läuft mit fertigen Modulen.
 | KY-040 Drehencoder | mit Taster |
 | Olimex LiPo-Akku | an der Akkubuchse des Boards |
 
-Gehäuse zum Drucken (FreeCAD-Datei, STL): siehe [gehaeuse/README.md](gehaeuse/README.md).
-
 ### Pinbelegung
 
 | Funktion | GPIO |
@@ -349,7 +347,6 @@ src/sys/Settings.*   gespeicherte Einstellungen
 src/sys/Signature.*  Prüfung der Firmware-Signatur
 include/signing_key.h  öffentlicher Signaturschlüssel
 tools/               Schlüssel erzeugen, Firmware signieren
-gehaeuse/            3D-Druck-Gehäuse (FreeCAD, STL, STEP)
 sim/                 Browser-Simulator (Ersatz für Hardware-Module)
 .github/workflows/   baut Firmware, Simulator und Releases
 ```
