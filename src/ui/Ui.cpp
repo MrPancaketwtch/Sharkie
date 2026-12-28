@@ -44,6 +44,7 @@ bool editing = false;
 bool inMenu = true;      // Hauptmenü: Seiten untereinander, Öffnen per Klick
 uint8_t menuSel = 0;     // markierter Menüpunkt
 uint8_t menuTop = 0;     // erster sichtbarer Menüpunkt (Scrollen)
+bool menuFollow = true;  // false: per Touch gescrollt, Auswahl muss nicht sichtbar sein
 uint32_t lastDrawMs = 0;
 
 // DMX Monitor
@@ -66,6 +67,9 @@ uint8_t customIp[4] = {192, 168, 1, 1};
 int8_t ipOctet = -1;               // >= 0: Oktett der eigenen IP wird bearbeitet
 // RDM
 uint8_t rdmSel = 0;
+uint8_t rdmTop = 0;      // erstes sichtbares RDM-Gerät
+bool rdmFollow = true;
+const uint8_t RDM_VISIBLE = 9;
 bool rdmDetail = false;
 enum RdmRow : uint8_t { RdmIdentify, RdmAddress, RdmRowCount };
 uint8_t rdmRow = RdmIdentify;
@@ -177,8 +181,11 @@ void drawHeader() {
 void drawMenu() {
     const int n = (int)Page::Count;
     const int visible = (H - HEADER_H) / MENU_ROW_H;
-    if (menuSel < menuTop) menuTop = menuSel;
-    if (menuSel >= menuTop + visible) menuTop = menuSel - visible + 1;
+    if (menuFollow) {
+        if (menuSel < menuTop) menuTop = menuSel;
+        if (menuSel >= menuTop + visible) menuTop = menuSel - visible + 1;
+    }
+    if (menuTop > n - visible) menuTop = n > visible ? n - visible : 0;
     for (int i = 0; i < visible && menuTop + i < n; i++) {
         uint8_t idx = menuTop + i;
         int y = HEADER_H + i * MENU_ROW_H;
@@ -574,8 +581,12 @@ void drawRdm() {
             return;
         }
         if (rdmSel >= count) rdmSel = 0;
-        uint8_t first = rdmSel >= 9 ? rdmSel - 8 : 0;
-        for (uint8_t i = first; i < count && y < H - 18; i++) {
+        if (rdmFollow) {
+            if (rdmSel < rdmTop) rdmTop = rdmSel;
+            if (rdmSel >= rdmTop + RDM_VISIBLE) rdmTop = rdmSel - RDM_VISIBLE + 1;
+        }
+        if (rdmTop + RDM_VISIBLE > count) rdmTop = count > RDM_VISIBLE ? count - RDM_VISIBLE : 0;
+        for (uint8_t i = rdmTop; i < count && y < H - 18; i++) {
             Rdm::Device d = Rdm::device(i);
             if (editing && i == rdmSel) frame.fillRect(2, y - 1, W - 4, 19, TFT_DARKGREY);
             if (!busy) hitRow(y - 1, 19, rdmSel, i);
@@ -876,12 +887,21 @@ void draw() {
 
 void moveMenu(int dir) {
     int n = (int)Page::Count;
+    if (!menuFollow) {               // nach Touch-Scrollen: am sichtbaren Bereich weitermachen
+        const int visible = (H - HEADER_H) / MENU_ROW_H;
+        menuFollow = true;
+        if (menuSel < menuTop || menuSel >= menuTop + visible) {
+            menuSel = dir > 0 ? menuTop : menuTop + visible - 1;
+            return;
+        }
+    }
     int next = (int)menuSel + dir;
     if (next >= 0 && next < n) menuSel = next;
 }
 
 void openMenu() {
     inMenu = true;
+    menuFollow = true;
     editing = false;
     menuSel = (uint8_t)page;
 }
@@ -1001,7 +1021,15 @@ void handleEdit(Input::Event e) {
         case Page::RdmPage:
             if (Rdm::busy()) break;                    // während RDM-Vorgang nichts ändern
             if (!rdmDetail) {
-                if (dir && Rdm::count()) rdmSel = (rdmSel + Rdm::count() + dir) % Rdm::count();
+                if (dir && Rdm::count()) {
+                    if (!rdmFollow && (rdmSel < rdmTop || rdmSel >= rdmTop + RDM_VISIBLE)) {
+                        rdmSel = dir > 0 ? rdmTop : rdmTop + RDM_VISIBLE - 1;
+                        if (rdmSel >= Rdm::count()) rdmSel = Rdm::count() - 1;
+                    } else {
+                        rdmSel = (rdmSel + Rdm::count() + dir) % Rdm::count();
+                    }
+                    rdmFollow = true;
+                }
                 if (e == Input::Event::Click && Rdm::count()) {
                     rdmDetail = true;
                     rdmRow = RdmIdentify;
@@ -1112,7 +1140,8 @@ void handleClickOnPage() {
         case Page::RdmPage:
             editing = true;
             rdmDetail = false;
-            rdmSel = 0;
+            rdmSel = rdmTop = 0;
+            rdmFollow = true;
             if (!Rdm::busy()) Rdm::discover();      // Seite öffnen = Linie neu absuchen
             break;
         default:
@@ -1175,6 +1204,30 @@ void handle(Input::Event e) {
     lastDrawMs = 0;   // sofort neu zeichnen
 }
 
+// Senkrechtes Ziehen: die Liste wandert mit dem Finger, ohne die Einträge auszuwählen.
+// dir = +1: Finger nach oben = weiter unten liegende Einträge kommen ins Bild.
+void touchScroll(int dir) {
+    if (inMenu) {
+        const int n = (int)Page::Count, visible = (H - HEADER_H) / MENU_ROW_H;
+        int top = (int)menuTop + dir;
+        if (top < 0 || top > n - visible) return;
+        menuTop = top;
+        menuFollow = false;
+    } else if (page == Page::RdmPage && !rdmDetail) {
+        int count = Rdm::count();
+        int top = (int)rdmTop + dir;
+        if (top < 0 || top + RDM_VISIBLE > count) return;
+        rdmTop = top;
+        rdmFollow = false;
+    } else if (editing && (page == Page::DmxMonitor || page == Page::ArtMonitor || page == Page::SacnMonitor)) {
+        handle(dir > 0 ? Input::Event::Right : Input::Event::Left);   // Kanalraster seitenweise
+        return;
+    } else {
+        return;   // alles passt auf den Bildschirm: nichts zu scrollen
+    }
+    lastDrawMs = 0;
+}
+
 // Touch-Gesten auf die Encoder-Ereignisse abbilden
 void handleTouch() {
     using Input::Event;
@@ -1219,8 +1272,8 @@ void handleTouch() {
         case Touch::Gesture::Step:
             handle(t.dir > 0 ? Event::Right : Event::Left);
             break;
-        case Touch::Gesture::Scroll:      // senkrecht ziehen = Liste durchblättern
-            if (editing || inMenu) handle(t.dir > 0 ? Event::Right : Event::Left);
+        case Touch::Gesture::Scroll:      // senkrecht ziehen = Liste verschieben, Auswahl bleibt
+            touchScroll(t.dir);
             break;
         case Touch::Gesture::Swipe:
             if (editing || inMenu || page == Page::Send) handle(t.dir > 0 ? Event::Right : Event::Left);

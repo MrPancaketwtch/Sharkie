@@ -170,7 +170,7 @@ Mit Touch (vorher einmal **System → Touch kalibrieren**):
 | Geste | Wirkung |
 |---|---|
 | Menüpunkt antippen | Seite öffnen |
-| Nach oben / unten ziehen (Menü und Listen) | scrollen, eine Zeile pro Fingerbreite |
+| Nach oben / unten ziehen | Menü und RDM-Liste scrollen (die Liste folgt dem Finger, ausgewählt wird erst beim Antippen). In den DMX-/Art-Net-/sACN-Monitoren: Kanalseiten blättern |
 | Antippen | wie Drücken. In Listen die Zeile direkt antippen, ein Tipp genügt |
 | Halten | wie lang drücken |
 | Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
