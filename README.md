@@ -14,6 +14,8 @@ Netzwerk-Link und DHCP prüfen. Ausbaustufe 1 läuft mit fertigen Modulen.
 | KY-040 Drehencoder | mit Taster |
 | Olimex LiPo-Akku | an der Akkubuchse des Boards |
 
+Gehäuse: siehe [gehaeuse/README.md](gehaeuse/README.md).
+
 ### Pinbelegung
 
 | Funktion | GPIO |
@@ -347,6 +349,7 @@ src/sys/Settings.*   gespeicherte Einstellungen
 src/sys/Signature.*  Prüfung der Firmware-Signatur
 include/signing_key.h  öffentlicher Signaturschlüssel
 tools/               Schlüssel erzeugen, Firmware signieren
+gehaeuse/            Gehäuse (3D-Druck)
 sim/                 Browser-Simulator (Ersatz für Hardware-Module)
 .github/workflows/   baut Firmware, Simulator und Releases
 ```
