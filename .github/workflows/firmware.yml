@@ -2,7 +2,9 @@
 # auf github.com angelegt) wird zusätzlich ein
 # signiertes GitHub-Release mit firmware.bin, firmware.sig, version.txt und
 # sharkie-komplett.bin (für das erste Flashen per Browser) erstellt –
-# dort holt Sharkie sich seine Updates ab.
+# dort holt Sharkie sich seine Updates ab. Dazu kommt sharkie-simulator.html:
+# der Bildschirm-Code als Browser-Simulator (sim/). Ist GitHub Pages auf
+# "GitHub Actions" gestellt, landen alle Simulator-Versionen auch auf der Pages-Seite.
 # Der private Signaturschlüssel liegt als Secret SHARKIE_SIGNING_KEY im Repo
 # (siehe tools/make-signing-key.sh).
 name: Firmware
@@ -12,6 +14,7 @@ on:
     branches: ["**"]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -66,6 +69,19 @@ jobs:
             0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
             0x10000 .pio/build/sharkie/firmware.bin
 
+      - name: Emscripten installieren
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install 3.1.74
+          ~/emsdk/emsdk activate 3.1.74
+
+      - name: Simulator bauen
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          SHARKIE_VERSION="$VERSION" sim/build.sh out/sharkie-simulator.html
+
       - name: Firmware signieren
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -83,10 +99,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES="out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 out/sharkie-komplett.bin"
+          FILES="out/firmware.bin out/firmware.sig out/version.txt out/firmware.bin.sha256 out/sharkie-komplett.bin out/sharkie-simulator.html"
           # Release schon auf github.com angelegt? Dann nur die Dateien anhängen.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" $FILES --clobber
           else
             gh release create "$GITHUB_REF_NAME" $FILES --title "Sharkie $GITHUB_REF_NAME" --generate-notes
           fi
+
+  # Alle Simulator-Versionen auf GitHub Pages (einmalig im Repo einstellen:
+  # Settings > Pages > Source: GitHub Actions). Ohne Pages schlägt nur dieser Job fehl.
+  pages:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Simulatoren aller Releases sammeln
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash sim/make-pages.sh site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

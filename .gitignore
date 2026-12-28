@@ -4,3 +4,4 @@
 # privater Signaturschlüssel – niemals committen
 sharkie-signing-key.pem
 *.pem
+sim/build/

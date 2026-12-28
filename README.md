@@ -282,6 +282,32 @@ Wichtig:
   zeigt Sharkie eine Warnung und folgt der zuerst gesehenen Quelle (kein HTP-Merge).
 - Beim Stoppen sendet Sharkie über sACN ein „Stream Terminated“, damit Empfänger sofort umschalten.
 
+## Simulator (PC und Handy)
+
+Jedes Release hat die Datei **`sharkie-simulator.html`**. Herunterladen, im Browser
+öffnen – fertig, ohne Installation und ohne Internet. Darin läuft der echte
+Bildschirm-Code (`src/ui/Ui.cpp`, `Touch.cpp`, `Settings.cpp`), übersetzt nach
+WebAssembly. Netz, DMX, Art-Net, sACN, LLDP, RDM, Akku und Updates sind nachgespielt
+und lassen sich unter dem Gerät an- und ausschalten (Kabel ziehen, Konflikt, Akku leer …).
+
+- Drehknopf: drehen (Maus ziehen, Mausrad, ◀ ▶ oder Pfeiltasten), drücken (Klick/Enter),
+  lang drücken (halten).
+- BUT1: Esc, halten = lang.
+- Touch: direkt aufs Display tippen, halten, wischen.
+- Einstellungen (feste IP, Touch-Kalibrierung …) bleiben im Browser gespeichert.
+
+**Alle Versionen auf einer Seite:** einmalig im Repo *Settings → Pages → Source:
+GitHub Actions* einstellen. Danach legt jedes Release den Simulator zusätzlich unter
+`https://mrpancaketwtch.github.io/Sharkie/` ab (Liste aller Versionen). Manuell neu
+erzeugen: *Actions → Firmware → Run workflow*.
+
+Selbst bauen (Emscripten nötig, TFT_eSPI kommt aus `pio run`):
+
+```
+source ~/emsdk/emsdk_env.sh
+sim/build.sh            # -> sim/build/sharkie-simulator.html
+```
+
 ## Aufbau des Codes
 
 ```
@@ -308,7 +334,8 @@ src/sys/Signature.*  Prüfung der Firmware-Signatur
 include/signing_key.h  öffentlicher Signaturschlüssel
 tools/               Schlüssel erzeugen, Firmware signieren
 gehaeuse/            3D-Druck-Gehäuse (FreeCAD, STL, STEP)
-.github/workflows/   baut Firmware und Releases
+sim/                 Browser-Simulator (Ersatz für Hardware-Module)
+.github/workflows/   baut Firmware, Simulator und Releases
 ```
 
 ## Nächste Schritte
