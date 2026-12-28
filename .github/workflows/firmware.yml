@@ -107,11 +107,33 @@ jobs:
             gh release create "$GITHUB_REF_NAME" $FILES --title "Sharkie $GITHUB_REF_NAME" --generate-notes
           fi
 
-  # Alle Simulator-Versionen auf GitHub Pages (einmalig im Repo einstellen:
-  # Settings > Pages > Source: GitHub Actions). Ohne Pages schlägt nur dieser Job fehl.
-  pages:
+  # Ist GitHub Pages eingeschaltet (Settings > Pages > Source: GitHub Actions)?
+  # Wenn nicht, wird der Pages-Job einfach übersprungen statt fehlzuschlagen.
+  pages-check:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TYPE=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)
+          if [ "$TYPE" = "workflow" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages ist aus (Settings > Pages > Source: GitHub Actions) – Versionsliste wird übersprungen."
+          fi
+
+  # Alle Simulator-Versionen auf GitHub Pages
+  pages:
+    needs: pages-check
+    if: needs.pages-check.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
