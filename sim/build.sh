@@ -14,7 +14,7 @@ mkdir -p sim/build "$(dirname "$OUT")"
 em++ -std=gnu++17 -O2 -Wno-unused-function \
     -Isim/include -Iinclude -Isrc -Isrc/ui -I"$TFT" \
     -DSHARKIE_VERSION="\"$VERSION\"" \
-    src/ui/Ui.cpp src/ui/Touch.cpp src/sys/Settings.cpp \
+    src/ui/Ui.cpp src/ui/Touch.cpp src/ui/Keyboard.cpp src/sys/Settings.cpp \
     sim/src/Display.cpp sim/src/World.cpp sim/src/Sim.cpp \
     -sMODULARIZE=1 -sEXPORT_NAME=createSharkie -sSINGLE_FILE=1 -sENVIRONMENT=web \
     -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_FUNCTIONS=_malloc,_free \

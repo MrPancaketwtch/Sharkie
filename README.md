@@ -137,11 +137,22 @@ Oder direkt aus PlatformIO (nur Entwickler-Build, ebenfalls nur bei aktiver Web-
 pio run -e sharkie-ota -t upload --upload-port <IP von Sharkie>
 ```
 
-### WLAN (Handy-Hotspot) einrichten
-1. Am Gerät: **System → WLAN einrichten (Hotspot)**
-2. Sharkie öffnet ein eigenes WLAN `Sharkie-XXXX`, Name und Passwort stehen auf dem Display
-3. Mit dem Handy verbinden, die Einrichtungsseite öffnet sich (sonst `http://192.168.4.1`)
-4. Name und Passwort des Hotspots eintragen und speichern
+### WLAN einrichten
+**Am Gerät (Bildschirmtastatur):**
+1. **System → WLAN einrichten**. Sharkie sucht die Netze in der Nähe (stärkstes oben, ||||
+   = Signal, „offen“ = ohne Passwort).
+2. Netz antippen (oder mit dem Knopf wählen und drücken), Passwort auf der Tastatur eingeben, OK.
+   Für ein verstecktes Netz: „Anderes Netz: Name eingeben“.
+3. Sharkie speichert und testet sofort: „Verbunden: IP“ in Grün, sonst „Passwort falsch?“.
+
+Tastatur: „Aa“ = ein Großbuchstabe (zweimal = Feststelltaste, Orange), „#+=“ = Sonderzeichen,
+„<-“ = Zeichen löschen, „Abbr.“ / BUT1 / lang drücken = abbrechen. Mit dem Drehknopf:
+drehen wählt die Taste (gelber Rahmen), drücken gibt sie ein. Umlaute gibt es nicht.
+
+**Mit dem Handy (Hotspot):** in derselben Liste „Mit dem Handy einrichten (Hotspot)“. Sharkie
+öffnet ein eigenes WLAN `Sharkie-XXXX`, Name und Passwort stehen auf dem Display. Mit dem Handy
+verbinden, die Einrichtungsseite öffnet sich (sonst `http://192.168.4.1`), Name und Passwort
+eintragen und speichern.
 
 WLAN wird nur für Update-Prüfungen kurz eingeschaltet. Art-Net und sACN laufen immer über Ethernet.
 
@@ -214,8 +225,9 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
   Sharkie alle 30 s nach einem DHCP-Server und wechselt sofort, wenn einer antwortet.
   Bei jedem neuen Link wird wieder zuerst DHCP versucht.
 - **Fest:** **System → Netzwerk-Adresse** öffnen, „Adresse“ auf *fest* stellen, IP, Maske,
-  Gateway und DNS Zahl für Zahl eindrehen (Drücken = nächste Zahl), dann „Speichern und
-  anwenden“. Gateway und DNS dürfen 0.0.0.0 bleiben, wenn es keine gibt. Lang drücken oder
+  Gateway und DNS einstellen, dann „Speichern und anwenden“. Zeile **antippen** öffnet einen
+  Ziffernblock (Adresse eintippen, OK). Mit dem **Drehknopf** wird Zahl für Zahl eingedreht
+  (Drücken = nächste Zahl). Gateway und DNS dürfen 0.0.0.0 bleiben, wenn es keine gibt. Lang drücken oder
   BUT1 = abbrechen ohne Speichern. Die Einstellung bleibt gespeichert, auch nach Updates.
   Zurück auf automatisch: dort „Adresse“ wieder umstellen und speichern.
 
@@ -328,8 +340,10 @@ src/net/Ping.*       Dauer-Ping
 src/sys/Power.*      Akku und externe Versorgung
 src/ui/Input.*       Drehencoder und Tasten
 src/ui/Touch.*       Touch: Gesten und Kalibrierung
+src/ui/Keyboard.*    Bildschirmtastatur (Ziffernblock, QWERTZ)
 src/ui/Ui.*          Bildschirmseiten
 src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
+src/sys/WifiTool.*   WLAN-Netze suchen, Zugangsdaten testen
 src/sys/WebUi.*      Weboberfläche: Upload, WLAN-Einrichtung, PlatformIO-OTA
 src/sys/Settings.*   gespeicherte Einstellungen
 src/sys/Signature.*  Prüfung der Firmware-Signatur

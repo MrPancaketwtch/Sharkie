@@ -48,6 +48,14 @@ public:
     char operator[](unsigned int i) const { return i < s_.size() ? s_[i] : 0; }
     bool operator==(const String& o) const { return s_ == o.s_; }
     bool operator!=(const String& o) const { return s_ != o.s_; }
+    bool operator==(const char* o) const { return s_ == (o ? o : ""); }
+    void remove(unsigned int index) { if (index < s_.size()) s_.erase(index); }
+    void remove(unsigned int index, unsigned int count) { if (index < s_.size()) s_.erase(index, count); }
+    void trim() {
+        size_t a = s_.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) { s_.clear(); return; }
+        s_ = s_.substr(a, s_.find_last_not_of(" \t\r\n") - a + 1);
+    }
 
     String& operator+=(const String& o) { s_ += o.s_; return *this; }
     String& operator+=(const char* o) { s_ += o ? o : ""; return *this; }

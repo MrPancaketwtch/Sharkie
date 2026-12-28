@@ -15,6 +15,8 @@ public:
     bool operator==(const IPAddress& o) const { return v_ == o.v_; }
     bool operator!=(const IPAddress& o) const { return v_ != o.v_; }
     String toString() const;
+    bool fromString(const char* s);
+    bool fromString(const String& s);
 
 private:
     uint32_t v_;

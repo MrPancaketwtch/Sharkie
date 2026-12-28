@@ -1,5 +1,6 @@
 #include "Ui.h"
 #include "Touch.h"
+#include "Keyboard.h"
 #include <TFT_eSPI.h>
 #include "config.h"
 #include "Router.h"
@@ -15,6 +16,7 @@
 #include "net/Ping.h"
 #include "dmx/Rdm.h"
 #include "sys/WebUi.h"
+#include "sys/WifiTool.h"
 #include <WiFi.h>
 
 namespace Ui {
@@ -83,6 +85,21 @@ uint32_t offConfirmMs = 0;         // Ausschalten: zweiter Klick innerhalb von 4
 // System > Netzwerk-Adresse (DHCP/APIPA oder feste IP)
 enum NetCfgRow : uint8_t { NetMode, NetIp, NetMask, NetGw, NetDns, NetSave, NetCfgCount };
 bool netCfg = false;               // Editor offen
+bool fromTouch = false;            // aktuelles Ereignis kommt vom Touch (nicht vom Drehknopf)
+
+// Bildschirmtastatur: wofür sie gerade offen ist
+enum class KbFor : uint8_t { None, NetAddr, WifiSsid, WifiPass };
+KbFor kbFor = KbFor::None;
+uint8_t kbNetRow = 0;
+
+// WLAN einrichten (System -> WLAN einrichten)
+bool wifiCfg = false;
+uint8_t wifiRow = 0, wifiTop = 0;
+bool wifiFollow = true;
+String wifiNewSsid;
+const uint8_t WIFI_VISIBLE = 8;
+const int WIFI_ROW_H = 20;
+enum class WifiItem : uint8_t { Net, Other, Hotspot, Forget, Rescan };
 uint8_t netRow = NetMode;
 int8_t netOctet = -1;              // >= 0: Oktett wird bearbeitet
 bool netStatic = false;
@@ -622,8 +639,13 @@ void drawRdm() {
     text(6, H - 16, busy ? m : String("BUT1 = zurueck zur Liste"), busy ? TFT_YELLOW : TFT_DARKGREY, 1);
 }
 
+const char* const* netNames() {
+    static const char* n[NetCfgCount] = {"Adresse", "IP", "Maske", "Gateway", "DNS", ""};
+    return n;
+}
+
 void drawNetConfig() {
-    const char* names[NetCfgCount] = {"Adresse", "IP", "Maske", "Gateway", "DNS", ""};
+    const char* const* names = netNames();
     int y = HEADER_H + 6;
     for (uint8_t r = 0; r < NetCfgCount; r++) {
         bool sel = netRow == r;
@@ -653,7 +675,7 @@ void drawNetConfig() {
     frame.drawFastHLine(0, y, W, TFT_DARKGREY);
     y += 6;
     const char* hint = netOctet >= 0 ? "Drehen = Wert, Druecken = naechste Zahl"
-                     : netStatic     ? "Druecken = aendern, lang = abbrechen"
+                     : netStatic     ? "Antippen = Ziffernblock, Knopf = Zahl fuer Zahl"
                                      : "Ohne DHCP nach 10 s: 169.254.x.y";
     text(8, y, hint, TFT_DARKGREY);
 }
@@ -707,11 +729,189 @@ void handleNetConfig(Input::Event e, int dir) {
     if (e != Input::Event::Click) return;
     if (netRow == NetMode) netStatic = !netStatic;
     else if (netRow == NetSave) saveNetConfig();
-    else if (netStatic) netOctet = 0;
+    else if (netStatic && fromTouch) {          // Touch: Ziffernblock
+        kbFor = KbFor::NetAddr;
+        kbNetRow = netRow;
+        const uint8_t* a = netAddr[netRow - NetIp];
+        Keyboard::open(Keyboard::Layout::Numeric, String(netNames()[netRow]) + " eingeben",
+                       IPAddress(a[0], a[1], a[2], a[3]).toString(), 15);
+    }
+    else if (netStatic) netOctet = 0;           // Drehknopf: Zahl für Zahl
+}
+
+// ---------- WLAN einrichten ----------
+
+// Zeilen der WLAN-Seite: gefundene Netze, dann die Aktionen
+uint8_t wifiItems(WifiItem* items, uint8_t* netIdx) {
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < WifiTool::count(); i++) { items[n] = WifiItem::Net; netIdx[n++] = i; }
+    items[n++] = WifiItem::Rescan;
+    items[n++] = WifiItem::Other;
+    items[n++] = WifiItem::Hotspot;
+    if (Settings::hasWifi()) items[n++] = WifiItem::Forget;
+    return n;
+}
+
+void openWifiCfg() {
+    wifiCfg = true;
+    wifiRow = wifiTop = 0;
+    wifiFollow = true;
+    WifiTool::resetTest();
+    WifiTool::startScan();
+}
+
+String signalBars(int8_t rssi) {
+    return rssi > -55 ? "||||" : rssi > -67 ? "|||" : rssi > -78 ? "||" : "|";
+}
+
+void drawWifiCfg() {
+    int y = HEADER_H + 4;
+    WifiTool::Test t = WifiTool::testState();
+    String ssid = Settings::wifiSsid();
+    if (t == WifiTool::Test::Connecting) {
+        text(6, y, "Teste " + clip(ssid, 22) + " ...", TFT_YELLOW);
+    } else if (t == WifiTool::Test::Ok) {
+        text(6, y, "Verbunden: " + WifiTool::testIp().toString(), TFT_GREEN);
+    } else if (t == WifiTool::Test::Failed) {
+        text(6, y, "Keine Verbindung - Passwort falsch?", TFT_ORANGE);
+    } else if (Settings::hasWifi()) {
+        text(6, y, "Gespeichert: " + clip(ssid, 26), TFT_LIGHTGREY);
+    } else {
+        text(6, y, "Noch kein WLAN gespeichert", TFT_LIGHTGREY);
+    }
+    y += 18;
+    text(6, y, WifiTool::scanning() ? String("Suche Netze ...")
+             : String(WifiTool::count()) + " Netz(e) gefunden, antippen:",
+         WifiTool::scanning() ? TFT_YELLOW : TFT_DARKGREY);
+    y += 20;
+
+    WifiItem items[20];
+    uint8_t netIdx[20];
+    uint8_t n = wifiItems(items, netIdx);
+    if (wifiRow >= n) wifiRow = n - 1;
+    uint8_t visible = (H - y) / WIFI_ROW_H;
+    if (wifiFollow) {
+        if (wifiRow < wifiTop) wifiTop = wifiRow;
+        if (wifiRow >= wifiTop + visible) wifiTop = wifiRow - visible + 1;
+    }
+    if (wifiTop + visible > n) wifiTop = n > visible ? n - visible : 0;
+    for (uint8_t i = wifiTop; i < n && i < wifiTop + visible; i++) {
+        bool sel = editing && i == wifiRow;
+        if (sel) frame.fillRect(2, y - 2, W - 10, WIFI_ROW_H, TFT_DARKGREY);
+        hitRow(y - 2, WIFI_ROW_H, wifiRow, i);
+        switch (items[i]) {
+            case WifiItem::Net: {
+                const WifiTool::Net& w = WifiTool::net(netIdx[i]);
+                bool saved = Settings::hasWifi() && ssid == w.ssid;
+                text(8, y, clip(w.ssid, 24), saved ? TFT_GREEN : TFT_WHITE);
+                text(232, y, w.open ? "offen" : "", TFT_ORANGE, 1);
+                text(270, y, signalBars(w.rssi), TFT_GREEN);
+                break;
+            }
+            case WifiItem::Rescan:  text(8, y, "Neu suchen", TFT_LIGHTGREY); break;
+            case WifiItem::Other:   text(8, y, "Anderes Netz: Name eingeben", TFT_LIGHTGREY); break;
+            case WifiItem::Hotspot: text(8, y, "Mit dem Handy einrichten (Hotspot)", TFT_LIGHTGREY); break;
+            case WifiItem::Forget:  text(8, y, "Gespeichertes WLAN loeschen", TFT_ORANGE); break;
+        }
+        y += WIFI_ROW_H;
+    }
+    if (n > visible) {     // Bildlaufleiste
+        int top = HEADER_H + 42, trackH = H - top;
+        int barH = trackH * visible / n;
+        frame.fillRect(W - 4, top, 3, trackH, 0x2104);
+        frame.fillRect(W - 4, top + (trackH - barH) * wifiTop / (n - visible), 3, barH, TFT_LIGHTGREY);
+    }
+}
+
+void handleWifiCfg(Input::Event e, int dir) {
+    WifiItem items[20];
+    uint8_t netIdx[20];
+    uint8_t n = wifiItems(items, netIdx);
+    if (dir) {
+        if (!wifiFollow && (wifiRow < wifiTop || wifiRow >= wifiTop + WIFI_VISIBLE)) wifiRow = wifiTop;
+        else wifiRow = (wifiRow + n + dir) % n;
+        wifiFollow = true;
+    }
+    if (e == Input::Event::Back) { wifiCfg = false; return; }
+    if (e != Input::Event::Click || wifiRow >= n) return;
+    switch (items[wifiRow]) {
+        case WifiItem::Net: {
+            const WifiTool::Net& w = WifiTool::net(netIdx[wifiRow]);
+            wifiNewSsid = w.ssid;
+            if (w.open) {
+                Settings::setWifi(wifiNewSsid, "");
+                WifiTool::startTest();
+            } else {
+                kbFor = KbFor::WifiPass;
+                Keyboard::open(Keyboard::Layout::Text, "Passwort fuer " + clip(wifiNewSsid, 20), "", 63);
+            }
+            break;
+        }
+        case WifiItem::Rescan:
+            WifiTool::startScan();
+            break;
+        case WifiItem::Other:
+            kbFor = KbFor::WifiSsid;
+            Keyboard::open(Keyboard::Layout::Text, "WLAN-Name (SSID)", "", 32);
+            break;
+        case WifiItem::Hotspot:
+            wifiCfg = false;
+            WebUi::startSetup();
+            break;
+        case WifiItem::Forget:
+            Settings::clearWifi();
+            WifiTool::resetTest();
+            wifiRow = 0;
+            break;
+    }
+}
+
+// Tastatur fertig (OK) oder abgebrochen
+void keyboardResult(Keyboard::Result r) {
+    if (r == Keyboard::Result::None) return;
+    String v = Keyboard::value();
+    if (r == Keyboard::Result::Cancel) {
+        Keyboard::close();
+        kbFor = KbFor::None;
+        return;
+    }
+    switch (kbFor) {
+        case KbFor::NetAddr: {
+            IPAddress ip;
+            int dots = 0;
+            for (unsigned i = 0; i < v.length(); i++) if (v[i] == '.') dots++;
+            if (dots != 3 || !ip.fromString(v)) {
+                Keyboard::setError("Ungueltig, Beispiel: 192.168.1.50");
+                return;
+            }
+            for (int o = 0; o < 4; o++) netAddr[kbNetRow - NetIp][o] = ip[o];
+            break;
+        }
+        case KbFor::WifiSsid:
+            v.trim();
+            if (!v.length()) { Keyboard::setError("Bitte einen Namen eingeben"); return; }
+            wifiNewSsid = v;
+            kbFor = KbFor::WifiPass;
+            Keyboard::open(Keyboard::Layout::Text, "Passwort (leer = offenes Netz)", "", 63);
+            return;
+        case KbFor::WifiPass:
+            if (v.length() && v.length() < 8) {
+                Keyboard::setError("WLAN-Passwoerter haben mind. 8 Zeichen");
+                return;
+            }
+            Settings::setWifi(wifiNewSsid, v);
+            WifiTool::startTest();
+            break;
+        default:
+            break;
+    }
+    Keyboard::close();
+    kbFor = KbFor::None;
 }
 
 void drawSystem() {
     if (netCfg) { drawNetConfig(); return; }
+    if (wifiCfg) { drawWifiCfg(); return; }
     Updater::Status us = Updater::status();
     int y = HEADER_H + 6;
     const int dy = 17;   // eng, damit alle System-Zeilen passen
@@ -747,7 +947,7 @@ void drawSystem() {
         "Nach Update suchen",
         us.state == Updater::State::Available ? "Update installieren" : "(kein Update zum Installieren)",
         webLabel,
-        WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten (Hotspot)",
+        WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten",
         Settings::staticIp().enabled ? "Netzwerk-Adresse: fest" : "Netzwerk-Adresse: DHCP",
         Touch::calibrated() ? "Touch neu kalibrieren" : "Touch kalibrieren",
         confirmOff ? "Nochmal druecken = AUS" : "Ausschalten",
@@ -845,6 +1045,11 @@ void draw() {
     drawHeader();
     if (Power::offState() != Power::Off::None) {
         drawPowerOff();
+        frame.pushSprite(0, 0);
+        return;
+    }
+    if (Keyboard::active()) {
+        Keyboard::draw(frame, HEADER_H);
         frame.pushSprite(0, 0);
         return;
     }
@@ -1061,6 +1266,7 @@ void handleEdit(Input::Event e) {
             break;
         case Page::System:
             if (netCfg) { handleNetConfig(e, dir); break; }
+            if (wifiCfg) { handleWifiCfg(e, dir); break; }
             if (dir) systemRow = (systemRow + SysRowCount + dir) % SysRowCount;
             if (e == Input::Event::Back) editing = false;
             if (e == Input::Event::Click) {
@@ -1071,7 +1277,7 @@ void handleEdit(Input::Event e) {
                         if (WebUi::unlocked() && !WebUi::setupActive()) WebUi::lock(); else WebUi::unlock();
                         break;
                     case RowSetup:
-                        if (WebUi::setupActive()) WebUi::stopSetup(); else WebUi::startSetup();
+                        if (WebUi::setupActive()) WebUi::stopSetup(); else openWifiCfg();
                         break;
                     case RowNet:
                         openNetConfig();
@@ -1128,7 +1334,7 @@ void handleClickOnPage() {
             break;
         case Page::System:
             editing = true;
-            netCfg = false;
+            netCfg = wifiCfg = false;
             systemRow = RowCheck;
             break;
         case Page::PingPage:
@@ -1177,6 +1383,11 @@ void handle(Input::Event e) {
         lastDrawMs = 0;
         return;
     }
+    if (Keyboard::active()) {
+        keyboardResult(Keyboard::input(e));
+        lastDrawMs = 0;
+        return;
+    }
     if (inMenu) {
         if (e == Input::Event::Left || e == Input::Event::Right) moveMenu(dirOf(e));
         else if (e == Input::Event::Click) {
@@ -1219,6 +1430,14 @@ void touchScroll(int dir) {
         if (top < 0 || top + RDM_VISIBLE > count) return;
         rdmTop = top;
         rdmFollow = false;
+    } else if (editing && page == Page::System && wifiCfg) {
+        WifiItem items[20];
+        uint8_t netIdx[20];
+        int n = wifiItems(items, netIdx);
+        int top = (int)wifiTop + dir;
+        if (top < 0 || top + WIFI_VISIBLE > n) return;
+        wifiTop = top;
+        wifiFollow = false;
     } else if (editing && (page == Page::DmxMonitor || page == Page::ArtMonitor || page == Page::SacnMonitor)) {
         handle(dir > 0 ? Input::Event::Right : Input::Event::Left);   // Kanalraster seitenweise
         return;
@@ -1241,6 +1460,14 @@ void handleTouch() {
         lastDrawMs = 0;   // Fortschritt sofort zeigen
         return;
     }
+    if (Keyboard::active()) {
+        if (t.gesture == Touch::Gesture::Tap) {
+            keyboardResult(Keyboard::tap(t.x, t.y));
+            lastDrawMs = 0;
+        }
+        return;
+    }
+    fromTouch = true;
     switch (t.gesture) {
         case Touch::Gesture::Tap: {
             if (t.y < TITLE_H) {           // Kopfzeile = Zurück
@@ -1281,9 +1508,11 @@ void handleTouch() {
         default:
             break;
     }
+    fromTouch = false;
 }
 
 void update() {
+    WifiTool::update();
     handleTouch();
     uint32_t now = millis();
     if (lastDrawMs && now - lastDrawMs < UI_REFRESH_MS) return;

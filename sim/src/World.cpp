@@ -19,6 +19,7 @@
 #include "sys/Signature.h"
 #include "sys/Power.h"
 #include "sys/WebUi.h"
+#include "sys/WifiTool.h"
 
 SimSerial Serial;
 SimWiFi WiFi;
@@ -32,6 +33,16 @@ uint32_t millis() { return nowMs; }
 uint32_t micros() { return nowMs * 1000; }
 void delay(uint32_t ms) { nowMs += ms; }
 void simSetTime(uint32_t ms) { nowMs = ms; }
+
+bool IPAddress::fromString(const char* s) {
+    unsigned a, b, c, d;
+    char rest;
+    if (sscanf(s, "%u.%u.%u.%u%c", &a, &b, &c, &d, &rest) != 4 || a > 255 || b > 255 || c > 255 || d > 255)
+        return false;
+    *this = IPAddress(a, b, c, d);
+    return true;
+}
+bool IPAddress::fromString(const String& s) { return fromString(s.c_str()); }
 
 String IPAddress::toString() const {
     char b[16];
@@ -678,3 +689,41 @@ void worldUpdate() {
     Updater::update();
     Power::update();
 }
+
+// =====================================================================
+// WLAN suchen und testen: Beispielnetze, Test klappt mit 8+ Zeichen Passwort
+namespace WifiTool {
+namespace {
+const Net sampleNets[] = {
+    {"Buehne-Technik", -48, false}, {"FOH-Netz", -59, false}, {"Halle-Gast", -66, true},
+    {"Catering-WLAN", -71, false}, {"DIRECT-7A-Drucker", -77, false}, {"Licht-Funk-2G", -80, false},
+    {"Nachbar-Box-8812", -84, false}, {"Buero-OG", -88, false}, {"Kasse", -90, false},
+};
+const uint8_t SAMPLE_COUNT = sizeof(sampleNets) / sizeof(sampleNets[0]);
+uint8_t found = 0;
+uint32_t scanUntil = 0, testUntil = 0;
+Test test = Test::Idle;
+}
+void update() {
+    if (scanUntil && (int32_t)(millis() - scanUntil) >= 0) { scanUntil = 0; found = SAMPLE_COUNT; }
+    if (test == Test::Connecting && (int32_t)(millis() - testUntil) >= 0) {
+        String p = Settings::wifiPassword();
+        bool open = false;
+        for (uint8_t i = 0; i < SAMPLE_COUNT; i++)
+            if (Settings::wifiSsid() == sampleNets[i].ssid) open = sampleNets[i].open;
+        test = (open || p.length() >= 8) ? Test::Ok : Test::Failed;
+    }
+}
+void startScan() { if (!scanUntil) { scanUntil = millis() + 2200; } }
+bool scanning() { return scanUntil != 0; }
+uint8_t count() { return found; }
+const Net& net(uint8_t i) { return sampleNets[i < found ? i : 0]; }
+void startTest() {
+    if (!Settings::hasWifi()) { test = Test::Failed; return; }
+    test = Test::Connecting;
+    testUntil = millis() + 2500;
+}
+Test testState() { return test; }
+IPAddress testIp() { return IPAddress(192, 168, 178, 34); }
+void resetTest() { if (test != Test::Connecting) test = Test::Idle; }
+}  // namespace WifiTool
