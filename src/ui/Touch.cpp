@@ -13,7 +13,8 @@ const uint16_t Z_PRESS = 350;       // Druckschwelle (wie TFT_eSPI)
 const uint16_t RAW_JITTER = 40;     // erlaubte Abweichung zweier Messungen
 const uint8_t RELEASE_MISSES = 3;   // so oft "nicht gedrückt", bis losgelassen gilt
 const int16_t MOVE_PX = 12;         // ab hier ist es kein Antippen mehr
-const int16_t STEP_PX = 20;         // Ziehweg pro Schritt
+const int16_t STEP_PX = 20;         // Ziehweg pro Schritt (waagerecht)
+const int16_t STEP_PX_V = 24;       // Ziehweg pro Schritt beim Scrollen (etwa eine Zeile)
 const int16_t SWIPE_PX = 50;        // Mindestweg für einen Seitenwechsel
 const uint32_t HOLD_MS = 700;
 
@@ -30,8 +31,9 @@ uint32_t nextPollMs = 0;
 bool down = false;
 uint8_t misses = 0;
 uint32_t downMs = 0;
-int16_t startX = 0, startY = 0, curX = 0, curY = 0, stepX = 0;
+int16_t startX = 0, startY = 0, curX = 0, curY = 0, stepX = 0, stepY = 0;
 bool moved = false, holdFired = false;
+uint8_t axis = 0;                   // beim Ziehen: 0 = noch offen, 1 = waagerecht, 2 = senkrecht
 
 // Kalibrierung
 bool calActive = false;
@@ -39,6 +41,7 @@ uint8_t calStep = 0;
 int32_t calSumX = 0, calSumY = 0;
 uint16_t calSamples = 0;
 int16_t calRaw[4][2];
+CalResult lastResult = CalResult::None;
 
 bool readRaw(uint16_t& x, uint16_t& y) {
     if (tft->getTouchRawZ() < Z_PRESS) return false;
@@ -81,8 +84,10 @@ void finishCalibration() {
     // Unplausibel (z. B. zweimal dieselbe Ecke getippt) -> nochmal von vorn
     if (abs(c[2] - c[1]) < 500 || abs(c[4] - c[3]) < 500) {
         calStep = 0;
+        lastResult = CalResult::Failed;
         return;
     }
+    lastResult = CalResult::Ok;
     memcpy(cal, c, sizeof(cal));
     haveCal = true;
     Settings::setTouchCalibration(cal);
@@ -109,6 +114,7 @@ void pollCalibration(bool isDown, uint16_t rx, uint16_t ry, uint32_t now) {
     if (!down || ++misses < RELEASE_MISSES) return;
     down = false;
     if (calSamples < 4) return;
+    if (calStep == 0) lastResult = CalResult::None;   // neuer Versuch: alte Meldung weg
     calRaw[calStep][0] = calSumX / calSamples;
     calRaw[calStep][1] = calSumY / calSamples;
     if (++calStep >= 4) finishCalibration();
@@ -128,6 +134,7 @@ bool pressed() { return down; }
 void startCalibration() {
     calActive = true;
     calStep = 0;
+    lastResult = CalResult::None;
     down = false;
     misses = 0;
 }
@@ -135,6 +142,8 @@ void startCalibration() {
 void cancelCalibration() { calActive = false; down = false; }
 bool calibrating() { return calActive; }
 uint8_t calibrationStep() { return calStep; }
+CalResult calibrationResult() { return lastResult; }
+void clearCalibrationResult() { lastResult = CalResult::None; }
 
 void calibrationTarget(uint8_t i, int16_t& x, int16_t& y) {
     x = (i & 1) ? W - MARGIN : MARGIN;
@@ -168,14 +177,19 @@ Event poll(bool dragSteps) {
             down = true;
             downMs = now;
             startX = curX = stepX = x;
-            startY = curY = y;
+            startY = curY = stepY = y;
             moved = holdFired = false;
+            axis = 0;
             return ev;
         }
         // leicht glätten, resistive Panels zittern etwas
         curX = (curX + x) / 2;
         curY = (curY + y) / 2;
-        if (abs(curX - startX) > MOVE_PX || abs(curY - startY) > MOVE_PX) moved = true;
+        if (abs(curX - startX) > MOVE_PX || abs(curY - startY) > MOVE_PX) {
+            moved = true;
+            // Richtung einmal festlegen: senkrecht = Liste scrollen, waagerecht = Wert ändern
+            if (!axis) axis = abs(curY - startY) > abs(curX - startX) ? 2 : 1;
+        }
 
         if (!moved && !holdFired && now - downMs > HOLD_MS) {
             holdFired = true;
@@ -184,12 +198,20 @@ Event poll(bool dragSteps) {
             ev.y = startY;
             return ev;
         }
-        if (dragSteps && moved && !holdFired) {
+        if (dragSteps && moved && !holdFired && axis == 1) {
             int16_t d = curX - stepX;
             if (d >= STEP_PX || d <= -STEP_PX) {
                 ev.gesture = Gesture::Step;
                 ev.dir = d > 0 ? 1 : -1;
                 stepX += ev.dir * STEP_PX;
+            }
+        } else if (moved && !holdFired && axis == 2) {
+            // Finger nach oben = Liste rutscht nach oben = nächster Eintrag (wie am Handy)
+            int16_t d = stepY - curY;
+            if (d >= STEP_PX_V || d <= -STEP_PX_V) {
+                ev.gesture = Gesture::Scroll;
+                ev.dir = d > 0 ? 1 : -1;
+                stepY -= ev.dir * STEP_PX_V;
             }
         }
         return ev;
@@ -206,7 +228,7 @@ Event poll(bool dragSteps) {
         return ev;
     }
     int16_t dx = curX - startX, dy = curY - startY;
-    if (!dragSteps && abs(dx) >= SWIPE_PX && abs(dx) > abs(dy)) {
+    if (!dragSteps && axis == 1 && abs(dx) >= SWIPE_PX && abs(dx) > abs(dy)) {
         ev.gesture = Gesture::Swipe;
         ev.dir = dx < 0 ? 1 : -1;   // nach links wischen = nächste Seite (wie am Handy)
     }

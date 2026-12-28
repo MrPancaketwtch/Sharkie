@@ -47,9 +47,11 @@ bool touchDown = false;
 int16_t touchX = 0, touchY = 0;
 }
 void simTouch(int x, int y, bool down) { touchX = x; touchY = y; touchDown = down; }
+// Rohwerte wie ein echter XPT2046 (etwa 200..4000), sonst hält Touch.cpp
+// eine neue Kalibrierung für unplausibel. Umrechnung siehe SIM_TOUCH_CAL in Sim.cpp.
 uint8_t TFT_eSPI::getTouchRaw(uint16_t* x, uint16_t* y) {
-    *x = (uint16_t)constrain(touchX, 0, 319);
-    *y = (uint16_t)constrain(touchY, 0, 239);
+    *x = (uint16_t)(200 + constrain(touchX, 0, 319) * 12);
+    *y = (uint16_t)(300 + constrain(touchY, 0, 239) * 14);
     return 1;
 }
 uint16_t TFT_eSPI::getTouchRawZ() { return touchDown ? 1000 : 0; }

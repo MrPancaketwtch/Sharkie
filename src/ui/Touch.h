@@ -13,7 +13,10 @@ enum class Gesture : uint8_t {
     Hold,    // gedrückt halten (x, y = Position)
     Step,    // beim Ziehen: ein Schritt wie eine Encoder-Rastung (dir = +1 / -1)
     Swipe,   // Wischen über den Bildschirm (dir = +1: nach links gewischt)
+    Scroll,  // senkrecht ziehen: ein Listenschritt (dir = +1: Finger nach oben = nächster Eintrag)
 };
+
+enum class CalResult : uint8_t { None, Ok, Failed };
 
 struct Event {
     Gesture gesture = Gesture::None;
@@ -35,6 +38,8 @@ void startCalibration();
 void cancelCalibration();
 bool calibrating();
 uint8_t calibrationStep();                          // 0..3
+CalResult calibrationResult();   // Ergebnis der letzten Kalibrierung (für die Meldung)
+void clearCalibrationResult();
 void calibrationTarget(uint8_t i, int16_t& x, int16_t& y);
 
 }  // namespace Touch

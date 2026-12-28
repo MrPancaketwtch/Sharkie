@@ -170,14 +170,16 @@ Mit Touch (vorher einmal **System → Touch kalibrieren**):
 | Geste | Wirkung |
 |---|---|
 | Menüpunkt antippen | Seite öffnen |
-| Wischen / Ziehen im Menü | blättern |
+| Nach oben / unten ziehen (Menü und Listen) | scrollen, eine Zeile pro Fingerbreite |
 | Antippen | wie Drücken. In Listen die Zeile direkt antippen, ein Tipp genügt |
 | Halten | wie lang drücken |
 | Ziehen nach rechts / links (beim Bearbeiten) | wie Drehen, z. B. Kanal oder Wert ändern |
 | Kopfzeile antippen | zurück (wie BUT1) |
 
 Ohne Kalibrierung ist Touch aus. So entstehen keine Geistereingaben, wenn kein Touch angeschlossen ist.
-Die Kalibrierung bleibt gespeichert, auch nach Updates.
+Die Kalibrierung bleibt gespeichert, auch nach Updates. Nach dem vierten Kreuz zeigt Sharkie
+„Touch kalibriert“ und kehrt zur System-Seite zurück. Steht „Nicht plausibel“ da, wurde eine Ecke
+doppelt erkannt: einfach nochmal die vier Kreuze antippen.
 
 Zählt der Encoder nur jede zweite Rastung, ist es ein Typ mit zwei Flanken pro Rastung:
 in `platformio.ini` bei `build_flags` die Zeile `-DENC_HALF_STEP=1` ergänzen.

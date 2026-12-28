@@ -74,6 +74,7 @@ uint16_t rdmNewAddress = 1;
 // System
 enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, RowOff, SysRowCount };
 uint8_t systemRow = RowCheck;
+uint32_t calOkMs = 0;              // "Touch kalibriert" kurz anzeigen
 uint32_t offConfirmMs = 0;         // Ausschalten: zweiter Klick innerhalb von 4 s
 // System > Netzwerk-Adresse (DHCP/APIPA oder feste IP)
 enum NetCfgRow : uint8_t { NetMode, NetIp, NetMask, NetGw, NetDns, NetSave, NetCfgCount };
@@ -113,15 +114,15 @@ String clip(const String& s, unsigned maxLen) {
 
 void row(int y, const char* label, const String& value, uint16_t color = TFT_WHITE) {
     frame.setTextDatum(TL_DATUM);
-    frame.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    frame.setTextColor(TFT_LIGHTGREY);
     frame.drawString(label, 8, y, 2);
-    frame.setTextColor(color, TFT_BLACK);
+    frame.setTextColor(color);
     frame.drawString(clip(value, 28), 100, y, 2);
 }
 
 void text(int x, int y, const String& s, uint16_t color = TFT_WHITE, uint8_t font = 2) {
     frame.setTextDatum(TL_DATUM);
-    frame.setTextColor(color, TFT_BLACK);
+    frame.setTextColor(color);
     frame.drawString(s, x, y, font);
 }
 
@@ -185,10 +186,10 @@ void drawMenu() {
         if (sel) frame.fillRect(0, y, W - 8, MENU_ROW_H, TFT_DARKGREY);
         else if (i > 0) frame.drawFastHLine(8, y, W - 24, 0x2104);
         frame.setTextDatum(ML_DATUM);
-        frame.setTextColor(TFT_WHITE, sel ? TFT_DARKGREY : TFT_BLACK);
+        frame.setTextColor(TFT_WHITE);
         frame.drawString(PAGE_TITLES[idx], 12, y + MENU_ROW_H / 2, 2);
         frame.setTextDatum(MR_DATUM);
-        frame.setTextColor(sel ? TFT_WHITE : TFT_DARKGREY, sel ? TFT_DARKGREY : TFT_BLACK);
+        frame.setTextColor(sel ? TFT_WHITE : TFT_DARKGREY);
         frame.drawString(">", W - 16, y + MENU_ROW_H / 2, 2);
         hitRow(y, MENU_ROW_H, menuSel, idx);
     }
@@ -271,7 +272,7 @@ void drawStatus() {
     if (us.state == Updater::State::Available) row(y, "Update", us.message, TFT_YELLOW);
 
     frame.setTextDatum(BC_DATUM);
-    frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    frame.setTextColor(TFT_DARKGREY);
     frame.drawString(String(SHARKIE_NAME " v" SHARKIE_VERSION), W / 2, H - 2, 1);
 }
 
@@ -763,12 +764,17 @@ void drawCalibration() {
         if (i == step) frame.drawCircle(x, y, 8, c);
     }
     frame.setTextDatum(TC_DATUM);
-    frame.setTextColor(TFT_WHITE, TFT_BLACK);
+    frame.setTextColor(TFT_WHITE);
     frame.drawString("Touch kalibrieren", W / 2, 70, 4);
     frame.drawString("Mit dem Stift genau auf die Mitte", W / 2, 110, 2);
     frame.drawString("des gelben Kreuzes tippen (" + String(step + 1) + "/4)", W / 2, 128, 2);
-    frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    frame.setTextColor(TFT_DARKGREY);
     frame.drawString("BUT1 = abbrechen", W / 2, 160, 2);
+    if (Touch::calibrationResult() == Touch::CalResult::Failed) {
+        frame.setTextColor(TFT_ORANGE);
+        frame.drawString("Nicht plausibel, bitte nochmal", W / 2, 186, 2);
+        frame.drawString("(jede Ecke genau einmal)", W / 2, 204, 2);
+    }
     frame.pushSprite(0, 0);
 }
 
@@ -794,7 +800,7 @@ void drawPowerOff() {
     frame.setTextDatum(MC_DATUM);
     int y = H / 2 - 30;
     if (o == Power::Off::Pending) {
-        frame.setTextColor(TFT_ORANGE, TFT_BLACK);
+        frame.setTextColor(TFT_ORANGE);
         frame.drawString(Power::offWasLowBattery() ? "Akku leer" : "Ausschalten ...", W / 2, y, 4);
         return;
     }
@@ -810,11 +816,11 @@ void drawPowerOff() {
         l1 = "Kein Ein/Aus-Modul";
         l2 = "PIN_POWER_OFF in pins.h ist -1";
     }
-    frame.setTextColor(TFT_ORANGE, TFT_BLACK);
+    frame.setTextColor(TFT_ORANGE);
     frame.drawString(l1, W / 2, y, 4);
-    frame.setTextColor(TFT_WHITE, TFT_BLACK);
+    frame.setTextColor(TFT_WHITE);
     frame.drawString(l2, W / 2, y + 36, 2);
-    frame.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    frame.setTextColor(TFT_DARKGREY);
     frame.drawString("Druecken = weiter", W / 2, y + 66, 2);
 }
 
@@ -852,6 +858,15 @@ void draw() {
         case Page::Bridge:     drawBridge(); break;
         case Page::System:     drawSystem(); break;
         default: break;
+    }
+    if (calOkMs && millis() - calOkMs < 2500) {
+        frame.fillRect(50, 96, W - 100, 44, TFT_DARKGREEN);
+        frame.drawRect(50, 96, W - 100, 44, TFT_GREEN);
+        frame.setTextDatum(MC_DATUM);
+        frame.setTextColor(TFT_WHITE);
+        frame.drawString("Touch kalibriert", W / 2, 118, 4);
+    } else {
+        calOkMs = 0;
     }
     drawUpdateOverlay();
     frame.pushSprite(0, 0);
@@ -1166,6 +1181,10 @@ void handleTouch() {
     bool wasCalibrating = Touch::calibrating();
     Touch::Event t = Touch::poll(editing || inMenu || page == Page::Send);
     if (wasCalibrating) {
+        if (!Touch::calibrating() && Touch::calibrationResult() == Touch::CalResult::Ok) {
+            Touch::clearCalibrationResult();
+            calOkMs = millis() ? millis() : 1;   // zurück auf System, kurze Bestätigung
+        }
         lastDrawMs = 0;   // Fortschritt sofort zeigen
         return;
     }
@@ -1199,6 +1218,9 @@ void handleTouch() {
             break;
         case Touch::Gesture::Step:
             handle(t.dir > 0 ? Event::Right : Event::Left);
+            break;
+        case Touch::Gesture::Scroll:      // senkrecht ziehen = Liste durchblättern
+            if (editing || inMenu) handle(t.dir > 0 ? Event::Right : Event::Left);
             break;
         case Touch::Gesture::Swipe:
             if (editing || inMenu || page == Page::Send) handle(t.dir > 0 ? Event::Right : Event::Left);

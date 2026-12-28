@@ -26,10 +26,11 @@ EXPORT void sim_boot(uint32_t nowMs) {
     simSetTime(nowMs);
     Settings::begin();
     int16_t cal[5];
-    if (!Settings::touchCalibration(cal)) {
-        // Rohwerte des Simulators = Bildschirmpixel: Kreuze bei 20/300 und 20/220
-        const int16_t identity[5] = {0, 20, 300, 20, 220};
-        Settings::setTouchCalibration(identity);
+    // Passende Kalibrierung zu den Rohwerten aus World.cpp (Kreuze bei x 20/300, y 20/220).
+    // Ältere Simulator-Versionen speicherten {0,20,300,20,220}: ersetzen.
+    const int16_t simCal[5] = {0, 200 + 20 * 12, 200 + 300 * 12, 300 + 20 * 14, 300 + 220 * 14};
+    if (!Settings::touchCalibration(cal) || (cal[1] == 20 && cal[2] == 300)) {
+        Settings::setTouchCalibration(simCal);
     }
     Power::begin();
     Network::begin();
