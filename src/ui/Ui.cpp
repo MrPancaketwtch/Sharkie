@@ -17,6 +17,7 @@
 #include "dmx/Rdm.h"
 #include "sys/WebUi.h"
 #include "sys/WifiTool.h"
+#include "sys/Ble.h"
 #include <WiFi.h>
 
 namespace Ui {
@@ -78,7 +79,7 @@ uint8_t rdmRow = RdmIdentify;
 bool rdmAdjust = false;
 uint16_t rdmNewAddress = 1;
 // System
-enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, RowOff, SysRowCount };
+enum SystemRow : uint8_t { RowCheck, RowInstall, RowWeb, RowSetup, RowNet, RowTouch, RowBle, RowOff, SysRowCount };
 uint8_t systemRow = RowCheck;
 uint32_t calOkMs = 0;              // "Touch kalibriert" kurz anzeigen
 uint32_t offConfirmMs = 0;         // Ausschalten: zweiter Klick innerhalb von 4 s
@@ -915,12 +916,16 @@ void drawSystem() {
     Updater::Status us = Updater::status();
     int y = HEADER_H + 6;
     const int dy = 17;   // eng, damit alle System-Zeilen passen
+    int rowH = 19;
     if (WebUi::setupActive()) {
-        frame.drawRect(4, y - 2, W - 8, 92, TFT_YELLOW);
-        text(10, y, "WLAN-Einrichtung: mit dem Handy", TFT_YELLOW); y += 20;
+        int boxTop = y - 2;
+        text(10, y, "WLAN-Einrichtung: mit dem Handy", TFT_YELLOW); y += 19;
         row(y, "WLAN", WebUi::setupSsid(), TFT_WHITE); y += dy;
         row(y, "Passwort", WebUi::setupPassword(), TFT_WHITE); y += dy;
-        row(y, "Seite", "http://" + WiFi.softAPIP().toString(), TFT_WHITE); y += dy + 6;
+        row(y, "Seite", "http://" + WiFi.softAPIP().toString(), TFT_WHITE); y += dy;
+        frame.drawRect(4, boxTop, W - 8, y - boxTop, TFT_YELLOW);
+        y += 4;
+        rowH = 17;   // sonst passen die Zeilen nicht mehr
     } else {
         if (Signature::keyConfigured()) row(y, "Version", SHARKIE_VERSION);
         else row(y, "Version", String(SHARKIE_VERSION) + "  (kein Schluessel!)", TFT_ORANGE);
@@ -930,9 +935,6 @@ void drawSystem() {
         String um = us.message[0] ? String(us.message) : String(Updater::stateText(us.state));
         if (us.viaWifi && us.state != Updater::State::Idle) um += " (WLAN)";
         row(y, "Update", um, uc); y += dy;
-        String wifi = Settings::hasWifi() ? Settings::wifiSsid() : String("nicht eingerichtet");
-        if (WiFi.status() == WL_CONNECTED) wifi += " (verbunden)";
-        row(y, "WLAN", wifi); y += dy;
         String bat = Power::batteryPresent() ? String(Power::batteryVolts(), 2) + " V, " +
                                                Power::batteryPercent() + "%" : String("nicht erkannt");
         if (Power::external()) bat += " (laedt / extern)";
@@ -950,16 +952,20 @@ void drawSystem() {
         WebUi::setupActive() ? "WLAN-Einrichtung beenden" : "WLAN einrichten",
         Settings::staticIp().enabled ? "Netzwerk-Adresse: fest" : "Netzwerk-Adresse: DHCP",
         Touch::calibrated() ? "Touch neu kalibrieren" : "Touch kalibrieren",
+        !Ble::enabled()  ? String("Bluetooth (App): aus")
+        : Ble::connected() ? String("Bluetooth: Handy verbunden")
+                           : "Bluetooth an: " + Ble::deviceName(),
         confirmOff ? "Nochmal druecken = AUS" : "Ausschalten",
     };
     for (uint8_t r = 0; r < SysRowCount; r++) {
         bool sel = editing && systemRow == r;
-        if (sel) frame.fillRect(2, y - 2, W - 4, 19, TFT_DARKGREY);
-        hitRow(y - 2, 19, systemRow, r);
+        if (sel) frame.fillRect(2, y - 2, W - 4, rowH, TFT_DARKGREY);
+        hitRow(y - 2, rowH, systemRow, r);
         bool dim = r == RowInstall && us.state != Updater::State::Available;
-        uint16_t c = dim ? TFT_DARKGREY : r == RowOff && confirmOff ? TFT_ORANGE : TFT_WHITE;
+        uint16_t c = dim ? TFT_DARKGREY : r == RowOff && confirmOff ? TFT_ORANGE
+                   : r == RowBle && Ble::connected() ? TFT_GREEN : TFT_WHITE;
         text(10, y, labels[r], c);
-        y += 19;
+        y += rowH;
     }
 }
 
@@ -1006,6 +1012,24 @@ bool drawUpdateOverlay() {
     return true;
 }
 
+// Bluetooth-Kopplung: Code über jeder Seite anzeigen, bis das Handy ihn bestätigt hat
+void drawBlePairing() {
+    uint32_t code = Ble::pairingCode();
+    if (!code) return;
+    frame.fillRect(20, 60, W - 40, 120, TFT_NAVY);
+    frame.drawRect(20, 60, W - 40, 120, TFT_WHITE);
+    frame.setTextDatum(TC_DATUM);
+    frame.setTextColor(TFT_WHITE);
+    frame.drawString("Bluetooth-Kopplung", W / 2, 68, 4);
+    frame.drawString("Diesen Code am Handy eingeben:", W / 2, 98, 2);
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%06lu", (unsigned long)code);
+    frame.setTextColor(TFT_YELLOW);
+    frame.drawString(buf, W / 2, 120, 4);
+    frame.setTextColor(TFT_LIGHTGREY);
+    frame.drawString("Nicht dein Handy? Bluetooth ausschalten.", W / 2, 154, 2);
+}
+
 void drawPowerOff() {
     Power::Off o = Power::offState();
     frame.setTextDatum(MC_DATUM);
@@ -1050,12 +1074,14 @@ void draw() {
     }
     if (Keyboard::active()) {
         Keyboard::draw(frame, HEADER_H);
+        drawBlePairing();
         frame.pushSprite(0, 0);
         return;
     }
     if (inMenu) {
         drawMenu();
         drawUpdateOverlay();
+        drawBlePairing();
         frame.pushSprite(0, 0);
         return;
     }
@@ -1085,6 +1111,7 @@ void draw() {
         calOkMs = 0;
     }
     drawUpdateOverlay();
+    drawBlePairing();
     frame.pushSprite(0, 0);
 }
 
@@ -1284,6 +1311,9 @@ void handleEdit(Input::Event e) {
                         break;
                     case RowTouch:
                         Touch::startCalibration();
+                        break;
+                    case RowBle:
+                        Ble::setEnabled(!Ble::enabled());
                         break;
                     case RowOff:
                         if (offConfirmMs && millis() - offConfirmMs < 4000) {

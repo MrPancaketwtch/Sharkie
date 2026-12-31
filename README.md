@@ -213,7 +213,7 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
 | **RDM** | Geräte an der DMX-Linie suchen: Startadresse, Name, Hersteller, Modell, Kanalzahl, Modus. Gerät auswählen → Identify an/aus, Startadresse setzen. Lang drücken (in der Seitenansicht) = neu suchen |
 | **Senden** | Werte von Hand senden. Drehen (vor dem Start) = Ziel wechseln: XLR / Netz / beides. Netz = das auf „Bridge“ gewählte Protokoll. Drücken = Start, dann Drehen = Kanal, Drücken = Wert, BUT1 lang = alles 0, BUT1 oder lang drücken = Stopp |
 | **Bridge** | Netz → DMX oder DMX → Netz, Protokoll Art-Net oder sACN. Universe einstellen, starten. Läuft im Hintergrund weiter, gestoppt wird über „Aktion“ |
-| **System** | Version, Update-Status, WLAN, Web-Freigabe, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren, Ausschalten |
+| **System** | Version, Update-Status, Akku. Darunter: Update suchen/installieren, Web-Freigabe, WLAN einrichten, Netzwerk-Adresse, Touch kalibrieren, Bluetooth (App), Ausschalten |
 
 ### Netzwerk-Adresse: DHCP, APIPA, feste IP
 
@@ -230,6 +230,15 @@ Sharkie startet immer im **Empfangsmodus**. So wird nie versehentlich in eine la
   (Drücken = nächste Zahl). Gateway und DNS dürfen 0.0.0.0 bleiben, wenn es keine gibt. Lang drücken oder
   BUT1 = abbrechen ohne Speichern. Die Einstellung bleibt gespeichert, auch nach Updates.
   Zurück auf automatisch: dort „Adresse“ wieder umstellen und speichern.
+
+### Bluetooth (für eine Handy-App)
+
+**System → Bluetooth (App)** schaltet Bluetooth Low Energy ein. Sharkie heißt dann
+`Sharkie-XXXX`. Beim ersten Verbinden zeigt das Display einen 6-stelligen Code, der am
+Handy eingegeben wird. Danach kann die App Status, Netzwerk, Switch-Port und DMX-Werte
+lesen sowie senden, Bridge, RDM, Ping, Updates und WLAN steuern. Nach einem Neustart ist
+Bluetooth wieder aus. Das Protokoll für App-Entwickler steht in [docs/ble.md](docs/ble.md),
+zum Ausprobieren am PC gibt es `tools/ble-test.py`.
 
 ### Ein/Aus-Taster (optional)
 
@@ -344,6 +353,7 @@ src/ui/Keyboard.*    Bildschirmtastatur (Ziffernblock, QWERTZ)
 src/ui/Ui.*          Bildschirmseiten
 src/sys/Updater.*    Updates aus GitHub-Releases (Ethernet oder WLAN)
 src/sys/WifiTool.*   WLAN-Netze suchen, Zugangsdaten testen
+src/sys/Ble.*        Bluetooth-Schnittstelle für eine App (docs/ble.md)
 src/sys/WebUi.*      Weboberfläche: Upload, WLAN-Einrichtung, PlatformIO-OTA
 src/sys/Settings.*   gespeicherte Einstellungen
 src/sys/Signature.*  Prüfung der Firmware-Signatur

@@ -20,6 +20,7 @@
 #include "sys/Power.h"
 #include "sys/WebUi.h"
 #include "sys/WifiTool.h"
+#include "sys/Ble.h"
 
 SimSerial Serial;
 SimWiFi WiFi;
@@ -727,3 +728,21 @@ Test testState() { return test; }
 IPAddress testIp() { return IPAddress(192, 168, 178, 34); }
 void resetTest() { if (test != Test::Connecting) test = Test::Idle; }
 }  // namespace WifiTool
+
+// =====================================================================
+// Bluetooth: im Simulator koppelt 3 s nach dem Einschalten ein Beispiel-Handy
+namespace Ble {
+namespace {
+bool bleOn = false;
+uint32_t bleOnMs = 0;
+}
+void update() {}
+void setEnabled(bool on) { bleOn = on; bleOnMs = millis(); }
+bool enabled() { return bleOn; }
+bool connected() { return bleOn && millis() - bleOnMs > 9000; }
+uint32_t pairingCode() {
+    uint32_t t = millis() - bleOnMs;
+    return bleOn && t > 3000 && t <= 9000 ? 482913 : 0;
+}
+String deviceName() { return "Sharkie-7E31"; }
+}  // namespace Ble

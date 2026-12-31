@@ -14,6 +14,7 @@
 #include "sys/Updater.h"
 #include "sys/WebUi.h"
 #include "sys/Power.h"
+#include "sys/Ble.h"
 
 void setup() {
     Serial.begin(115200);
@@ -40,6 +41,7 @@ void loop() {
     WebUi::update();
     Updater::update();
     Power::update();
+    Ble::update();
     Ui::handle(Input::poll());
     Ui::update();
 }
